@@ -14,4 +14,4 @@ token*.json
 *.hwpx
 
 # 시연 영상 결과물
-demo/
+/demo/
