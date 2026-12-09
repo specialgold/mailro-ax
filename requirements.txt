@@ -10,3 +10,4 @@ google-auth==2.63.4
 pillow==13.0.0
 pypdf==7.3.1
 python-docx==1.2.0
+faster-whisper==1.2.1

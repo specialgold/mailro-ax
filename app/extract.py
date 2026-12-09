@@ -9,6 +9,7 @@ import zipfile
 from .mail.types import MailAttachment
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MEDIA_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mp3", ".m4a", ".wav", ".aac"}
 
 
 def _decode(data: bytes) -> str:
@@ -79,7 +80,9 @@ def extract_text(att: MailAttachment, max_chars: int = 20000) -> tuple[str, str]
                         break
                 return "\n".join(parts)[:max_chars], ""
         if ext in IMAGE_EXT:
-            return "", "이미지(카드뉴스 배경으로 활용 가능)"
+            return "", "이미지(카드뉴스·영상 소재로 활용)"
+        if ext in MEDIA_EXT:
+            return "", "영상/음성(영상 편집·음성 받아쓰기에 활용)"
     except Exception as e:  # noqa: BLE001
         return "", f"추출 실패: {type(e).__name__}"
     return "", "텍스트 추출 미지원 형식"
@@ -87,3 +90,7 @@ def extract_text(att: MailAttachment, max_chars: int = 20000) -> tuple[str, str]
 
 def is_image(att: MailAttachment) -> bool:
     return os.path.splitext(att.filename.lower())[1] in IMAGE_EXT
+
+
+def is_media(att: MailAttachment) -> bool:
+    return os.path.splitext(att.filename.lower())[1] in MEDIA_EXT

@@ -64,10 +64,11 @@ def check_sender(mail: IncomingMail, own_address: str) -> SenderCheck:
 
 # ---------------------------------------------------------------- 첨부파일
 
+MEDIA_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mp3", ".m4a", ".wav", ".aac"}
 ALLOWED_EXT = {
     ".txt", ".md", ".csv", ".pdf", ".docx", ".hwpx", ".pptx", ".xlsx",
     ".png", ".jpg", ".jpeg", ".gif", ".webp",
-}
+} | MEDIA_EXT
 BLOCKED_EXT = {
     ".exe", ".dll", ".bat", ".cmd", ".com", ".scr", ".pif", ".msi", ".vbs", ".vbe", ".js", ".jse",
     ".ws", ".wsf", ".wsh", ".ps1", ".psm1", ".jar", ".sh", ".app", ".lnk", ".hta", ".cpl", ".reg",
@@ -88,6 +89,20 @@ MAGIC = {
     ".xlsx": [b"PK\x03\x04"],
 }
 EXEC_MAGIC = [b"MZ", b"\x7fELF", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe", b"#!"]
+
+
+def _media_sig_ok(ext: str, data: bytes) -> bool:
+    if ext in {".mp4", ".mov", ".m4v", ".m4a"}:
+        return data[4:8] in {b"ftyp", b"moov", b"wide", b"mdat", b"free", b"skip"}
+    if ext == ".webm":
+        return data.startswith(b"\x1a\x45\xdf\xa3")
+    if ext == ".mp3":
+        return data.startswith(b"ID3") or data[:2] in {b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3"}
+    if ext == ".wav":
+        return data.startswith(b"RIFF") and data[8:12] == b"WAVE"
+    if ext == ".aac":
+        return data[:2] in {b"\xff\xf1", b"\xff\xf9"} or data.startswith(b"ADIF")
+    return True
 
 
 @dataclass
@@ -118,10 +133,11 @@ def check_attachments(atts: list[MailAttachment]) -> AttachmentCheck:
             res.rejected.append((a.filename, "실행 파일로 의심됨"))
             continue
         sigs = MAGIC.get(ext)
-        if sigs and not any(head.startswith(s) for s in sigs):
+        if (sigs and not any(head.startswith(s) for s in sigs)) or (ext in MEDIA_EXT and not _media_sig_ok(ext, a.data[:16])):
             res.rejected.append((a.filename, "확장자와 실제 파일 형식이 다름"))
             continue
-        if a.size > per_limit:
+        limit = int(settings.max_media_mb * 1024 * 1024) if ext in MEDIA_EXT else per_limit
+        if a.size > limit:
             res.rejected.append((a.filename, f"파일 크기 초과({a.size / 1048576:.1f}MB)"))
             continue
         if total + a.size > total_limit:

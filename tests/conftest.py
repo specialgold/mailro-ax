@@ -22,6 +22,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDEO_OPENAI_API_KEY", "test-video")
     monkeypatch.setenv("ALLOWED_DOMAINS", "dongseo.ac.kr")
     monkeypatch.setenv("VIDEO_DAILY_LIMIT", "2")
+    monkeypatch.setenv("BACKGROUND_SYNC", "true")
+    monkeypatch.setenv("VIDEO_PROVIDER", "openai")
+    monkeypatch.setenv("WHISPER_ENABLED", "false")
     from app import config, db
 
     config.reload_settings()
@@ -52,6 +55,7 @@ class FakeLLM:
     @staticmethod
     def _purpose(sys_p: str) -> str:
         for key, p in [("접수 담당자", "classify"), ("SNS 홍보 담당자", "sns"), ("카드뉴스 기획자", "card"),
+                       ("숏폼 영상 편집자", "video_edit"),
                        ("숏폼 영상 기획자", "video"), ("행정 문서를 정리", "summary"), ("의도를 분류", "intent")]:
             if key in sys_p:
                 return p
@@ -93,6 +97,24 @@ class FakeLLM:
                                                      {"start": 4, "end": 8, "visual": "노트북", "caption": "지금 신청"}],
                 "sora_prompt": "A bright modern university campus in winter, students coding on laptops.",
                 "upload_caption": "코딩캠프 모집", "hashtags": ["#코딩캠프"]}
+
+    def _video_edit(self, user):
+        import re as _re
+
+        nums = [int(n) for n in _re.findall(r"^(\d+)\. (?:사진|영상)", user, _re.M)]
+        audio = [int(n) for n in _re.findall(r"^(\d+)\. 오디오", user, _re.M)]
+        scenes = []
+        for n in nums:
+            kind = "clip" if f"{n}. 영상" in user else "photo"
+            scenes.append({"type": kind, "media": n, "start": 0, "duration": 2.5, "caption": f"장면 {n}"})
+        scenes.append({"type": "text", "headline": "내년에도 만나요", "body": "", "duration": 2})
+        aspects = ["9:16", "1:1"] if "정사각" in user else ["9:16"]
+        if "15초" in user:
+            scenes = scenes[:2]
+        return {"concept": "현장 스케치", "title": "SW 해커톤", "subtitle": "24시간의 기록", "scenes": scenes,
+                "ending": {"title": "내년에도 만나요", "body": "소프트웨어학과"}, "bgm": audio[0] if audio else None,
+                "keep_audio": True, "use_speech_subtitles": True, "aspects": aspects,
+                "upload_caption": "해커톤 현장", "hashtags": ["#해커톤"]}
 
     def _summary(self, user):
         return {"summary": "학과 회의 요약입니다.", "key_points": ["전시회"], "decisions": ["예산 승인"],

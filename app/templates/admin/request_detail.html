@@ -40,7 +40,7 @@
         {% if my %}
         <div class="thumbs" style="margin-top:12px">
           {% for a in my %}
-            {% if a.kind == 'card' %}<a href="/admin/artifacts/{{ a.id }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ a.id }}?inline=1" alt="{{ a.filename }}" loading="lazy"></a>
+            {% if a.kind in ['card', 'thumbnail'] %}<a href="/admin/artifacts/{{ a.id }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ a.id }}?inline=1" alt="{{ a.filename }}" loading="lazy"></a>
             {% elif a.kind == 'video' %}<video src="/admin/artifacts/{{ a.id }}?inline=1" controls style="max-width:260px;border-radius:8px"></video>
             {% else %}<a class="btn sm" href="/admin/artifacts/{{ a.id }}">{{ a.filename }} ({{ (a.size/1024)|round(1) }}KB)</a>{% endif %}
           {% endfor %}

@@ -26,7 +26,7 @@
 AX 플레이그라운드 컨테이너에서 아래 외부 주소로 **나가는(outbound) HTTPS 연결**이 허용돼야 합니다. 가이드상 "학사·개인정보 등급" 앱은 외부 인터넷이 차단되므로, 앱 데이터 등급을 **일반(공개) 등급**으로 등록해야 합니다.
 
 - `oauth2.googleapis.com`, `gmail.googleapis.com`, `www.googleapis.com` (Gmail)
-- `api.openai.com` (영상 생성, Sora)
+- (선택) `api.openai.com` — `VIDEO_PROVIDER=openai`로 Sora를 쓸 때만. 기본 로컬 영상 편집은 외부 통신이 필요 없습니다.
 
 외부 인바운드 포트·고정 IP·도메인은 필요 없습니다(폴링 방식).
 

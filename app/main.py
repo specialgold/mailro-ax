@@ -61,7 +61,7 @@ def file_by_token(token: str, s: Session = Depends(get_session)):
     """회신 메일의 내려받기 링크(영상 등). 추측 불가능한 토큰으로만 접근."""
     if len(token) < 24:
         raise HTTPException(404)
-    a = s.scalar(select(Artifact).where(Artifact.token == token, Artifact.kind.in_(["video", "card", "subtitle"])))
+    a = s.scalar(select(Artifact).where(Artifact.token == token, Artifact.kind.in_(["video", "card", "subtitle", "thumbnail"])))
     if not a:
         raise HTTPException(404)
     return Response(a.data, media_type=a.mime,

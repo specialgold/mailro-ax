@@ -75,13 +75,15 @@ def help_mail() -> tuple[str, str]:
                          "제목 앞에 아래 태그를 붙이면 더 빠르고 정확하게 처리됩니다."),
         ("요청 유형", "[SNS] 인스타그램·페이스북·X 게시 문구와 해시태그\n"
                   "[카드뉴스] 카드뉴스 문구 + 이미지(PNG) 시안, 사진을 첨부하면 표지 배경으로 사용\n"
-                  "[영상] 숏폼 영상 기획안 → 승인 회신 시 AI 영상 제작\n"
-                  "[요약] 문서·회의록 요약, 결정사항·후속업무 정리\n"
+                  "[영상] 사진·짧은 영상·배경음악을 첨부하면 SNS 숏폼(세로/정사각/가로)으로 편집, 음성은 자동 자막\n"
+                  "[요약] 문서·회의록 요약, 결정사항·후속업무 정리 (회의 녹음 파일도 가능)\n"
                   "[문의] 그 밖의 글쓰기·업무 도움"),
         ("요청 예시", "제목: [카드뉴스] 2026 SW 해커톤 참가자 모집\n"
                   "본문: 일시 12월 20일(토) 10시, 장소 공학관 101호, 대상 재학생, 상금 총 300만원, 문의 학과사무실"),
-        ("첨부 가능 파일", "txt, md, csv, pdf, docx, hwpx, pptx, xlsx, png, jpg (파일당 최대 "
-                      f"{settings.max_attachment_mb:.0f}MB)\n실행파일·압축파일·매크로 문서는 보안상 처리하지 않습니다."),
+        ("첨부 가능 파일", "문서: txt, md, csv, pdf, docx, hwpx, pptx, xlsx (파일당 최대 "
+                      f"{settings.max_attachment_mb:.0f}MB)\n사진: png, jpg, webp\n"
+                      f"영상·음성: mp4, mov, webm, mp3, m4a, wav (파일당 최대 {settings.max_media_mb:.0f}MB, "
+                      "메일 전체 25MB 이내)\n실행파일·압축파일·매크로 문서는 보안상 처리하지 않습니다."),
         ("개인정보", "주민등록번호·카드번호·계좌번호가 포함된 요청은 처리하지 않습니다. 휴대전화번호는 자동으로 가립니다."),
     ])
 
@@ -109,17 +111,21 @@ def attachment_notice(rejected: list[tuple[str, str]]) -> Optional[Section]:
 
 
 def draft(req: Request, task_type: str, body_text: str, version: int, *, extra: list[Section] | None = None,
-          attachments_note: str = "", pii_masked: bool = False) -> tuple[str, str]:
+          attachments_note: str = "", pii_masked: bool = False, video_ready: bool = False) -> tuple[str, str]:
     title = {
         TaskType.SNS_POST: "SNS 게시 문구 시안",
         TaskType.CARD_NEWS: "카드뉴스 시안",
-        TaskType.VIDEO: "홍보 영상 기획안",
+        TaskType.VIDEO: "홍보 영상 시안" if video_ready else "홍보 영상 기획안",
     }.get(task_type, "결과물 시안")
     secs: list[Section] = [(f"시안 v{version}", body_text)]
     if attachments_note:
         secs.append(("첨부", attachments_note))
     secs += extra or []
-    if task_type == TaskType.VIDEO:
+    if task_type == TaskType.VIDEO and video_ready:
+        guide = ("· 이대로 확정: “승인”이라고 회신\n"
+                 "· 수정 요청: “수정: 고칠 내용”처럼 회신\n"
+                 "  예) 수정: 15초로 줄여 주세요 / 2번 장면 자막을 ‘지금 신청하세요’로 / 가로형(16:9)도 만들어 주세요")
+    elif task_type == TaskType.VIDEO:
         guide = ("· 이 기획안으로 영상 제작: “승인”이라고 회신 (AI 영상 생성에는 수 분이 걸립니다)\n"
                  "· 수정 요청: “수정: 고칠 내용”처럼 회신")
     else:
@@ -140,7 +146,12 @@ def result(req: Request, title: str, body_text: str, *, extra: list[Section] | N
     return render(title, secs, ticket=req.ticket, notice=AI_NOTICE, preformatted={0})
 
 
-def approved(req: Request, version: int) -> tuple[str, str]:
+def approved(req: Request, version: int, video: bool = False) -> tuple[str, str]:
+    if video:
+        return render("영상이 확정되었습니다", [
+            ("", f"영상 시안 v{version}을 최종본으로 확정했습니다. 이전 메일에 첨부된 MP4를 그대로 게시하시면 됩니다."),
+            ("게시 팁", "자막 파일(SRT)은 유튜브 등에서 자막으로 올릴 수 있고, 썸네일(JPG)은 커버 이미지로 쓰세요."),
+        ], ticket=req.ticket)
     return render("시안이 확정되었습니다", [
         ("", f"시안 v{version}을 최종본으로 확정했습니다. 처리 이력에 승인자와 시각이 기록되었습니다."),
         ("안내", "SNS 자동 게시는 공식 API 연동 계정 등록 후 제공될 예정입니다. 현재는 확정본을 직접 게시해 주세요."),

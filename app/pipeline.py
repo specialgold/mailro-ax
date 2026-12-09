@@ -12,10 +12,10 @@ from typing import Any, Callable, Optional
 
 from sqlalchemy import func, select
 
-from . import classifier, llm, reply
+from . import background, classifier, llm, reply
 from .config import settings
 from .db import session_scope
-from .extract import extract_text, is_image
+from .extract import extract_text, is_image, is_media
 from .mail import IncomingMail, MailAttachment, OutgoingMail, get_transport
 from .mail.parser import reply_subject, strip_quoted
 from .models import (
@@ -31,12 +31,13 @@ from .models import (
     utcnow,
 )
 from .security import blocking_pii, check_attachments, check_sender, detect_pii, mask_pii, pii_label
-from .tasks import cardnews, sns, summary, video
+from .tasks import cardnews, shortform, sns, summary, video
 from .timeutil import local_date_str, local_day_start_utc
 
 log = logging.getLogger(__name__)
 
-MAX_INPUT_IMAGES = 3
+MAX_INPUT_IMAGES = 10
+MAX_INPUT_MEDIA = 6
 
 # task_type -> (생성함수, 텍스트변환, 승인 필요 여부)
 Runner = Callable[..., dict[str, Any]]
@@ -124,12 +125,24 @@ def _ingest_attachments(request_id: int, atts: list[MailAttachment]) -> tuple[st
     with session_scope() as s:
         n_img = s.scalar(select(func.count(Artifact.id)).where(
             Artifact.request_id == request_id, Artifact.kind == "input_image")) or 0
+        n_media = s.scalar(select(func.count(Artifact.id)).where(
+            Artifact.request_id == request_id, Artifact.kind == "input_media")) or 0
         for a in chk.accepted:
             if is_image(a):
                 if n_img < MAX_INPUT_IMAGES:
                     s.add(Artifact(request_id=request_id, kind="input_image", filename=a.filename, mime=a.mime,
                                    size=a.size, data=a.data))
                     n_img += 1
+                else:
+                    notes.append((a.filename, f"사진은 최대 {MAX_INPUT_IMAGES}장까지 사용"))
+                continue
+            if is_media(a):
+                if n_media < MAX_INPUT_MEDIA:
+                    s.add(Artifact(request_id=request_id, kind="input_media", filename=a.filename, mime=a.mime,
+                                   size=a.size, data=a.data))
+                    n_media += 1
+                else:
+                    notes.append((a.filename, f"영상·음성은 최대 {MAX_INPUT_MEDIA}개까지 사용"))
                 continue
             txt, note = extract_text(a)
             if txt:
@@ -243,12 +256,33 @@ def _attachment_section(req: Request) -> list[reply.Section]:
     return [sec] if sec else []
 
 
-def process_request(request_id: int, feedback: str = "") -> None:
+def _has_media(request_id: int) -> bool:
+    with session_scope() as s:
+        return (s.scalar(select(func.count(Artifact.id)).where(
+            Artifact.request_id == request_id, Artifact.kind.in_(["input_media", "input_image"]))) or 0) > 0
+
+
+def _needs_background(request_id: int, task_type: str, fields: dict[str, Any]) -> bool:
+    if task_type == TaskType.VIDEO:
+        return settings.video_local and settings.video_configured
+    if fields.get("transcribed"):
+        return False
+    with session_scope() as s:
+        n = s.scalar(select(func.count(Artifact.id)).where(Artifact.request_id == request_id,
+                                                           Artifact.kind == "input_media")) or 0
+    from .media import transcribe
+
+    return n > 0 and transcribe.available()
+
+
+def process_request(request_id: int, feedback: str = "", _bg: bool = False) -> None:
     with session_scope() as s:
         req = s.get(Request, request_id)
-        if req is None or req.status in (RS.BLOCKED, RS.COMPLETED, RS.VIDEO_PROCESSING):
+        if req is None or req.status in (RS.BLOCKED, RS.COMPLETED):
             return
-        req.status = RS.PROCESSING
+        if req.status == RS.VIDEO_PROCESSING and not _bg:
+            return
+        req.status = RS.VIDEO_PROCESSING if (_bg and req.task_type == TaskType.VIDEO) else RS.PROCESSING
         req.error = ""
         subject, body, source = req.subject, req.body_masked, req.source_text
         fields = dict(req.fields or {})
@@ -275,6 +309,8 @@ def process_request(request_id: int, feedback: str = "") -> None:
             return
 
         missing = classifier.missing_info(classified)
+        if task_type == TaskType.VIDEO and _has_media(request_id):
+            missing = []  # 영상 편집은 첨부 자료가 곧 내용
         if missing and fields.get("info_round", 0) == 0 and not feedback:
             send_reply(request_id, "need_info", reply.need_info(_get(request_id), missing))
             with session_scope() as s:
@@ -284,7 +320,24 @@ def process_request(request_id: int, feedback: str = "") -> None:
             log_event(request_id, "need_info", ", ".join(missing))
             return
 
-        _run_task(request_id, task_type, classified, body, source, feedback, pii_masked)
+        if not _bg and _needs_background(request_id, task_type, fields):
+            with session_scope() as s:
+                req = s.get(Request, request_id)
+                if task_type == TaskType.VIDEO:
+                    req.status = RS.VIDEO_PROCESSING
+            log_event(request_id, "queued_background", "영상 편집/음성 인식 작업 대기열에 등록")
+            background.submit(f"req-{request_id}", process_request, request_id, feedback, True)
+            return
+
+        if task_type != TaskType.VIDEO and not fields.get("transcribed"):
+            extra = _transcribe_media(request_id)
+            if extra:
+                source = (source + "\n\n" + extra).strip()
+
+        if task_type == TaskType.VIDEO and settings.video_local and settings.video_configured:
+            _run_local_video(request_id, classified, body, source, feedback, pii_masked)
+        else:
+            _run_task(request_id, task_type, classified, body, source, feedback, pii_masked)
     except Exception as e:  # noqa: BLE001
         _fail(request_id, e)
     finally:
@@ -390,6 +443,234 @@ def _run_task(request_id: int, task_type: str, fields: dict[str, Any], body: str
         req.retry_count = 0
         if new_status == RS.COMPLETED:
             req.completed_at = utcnow()
+
+
+# ====================================================================== 미디어 (로컬 영상·음성)
+
+def _media_inventory(request_id: int, workdir: str, *, transcripts: bool) -> list[dict[str, Any]]:
+    """첨부 사진·영상·오디오를 작업 폴더에 풀고 분석(+음성 받아쓰기). 결과는 요청에 캐시."""
+    import io
+    import os
+
+    from PIL import Image
+
+    from .media import ffmpeg, transcribe
+
+    with session_scope() as s:
+        arts = [(a.id, a.kind, a.filename, a.data) for a in s.scalars(
+            select(Artifact).where(Artifact.request_id == request_id,
+                                   Artifact.kind.in_(["input_image", "input_media"])).order_by(Artifact.id))]
+        cache = dict((s.get(Request, request_id).fields or {}).get("media_meta") or {})
+    inv: list[dict[str, Any]] = []
+    no = 1
+    for aid, kind, filename, data in arts:
+        ext = os.path.splitext(filename.lower())[1] or ".bin"
+        path = os.path.join(workdir, f"m{aid}{ext}")
+        with open(path, "wb") as f:
+            f.write(data)
+        meta = cache.get(str(aid))
+        if meta is None:
+            try:
+                if kind == "input_image":
+                    with Image.open(io.BytesIO(data)) as im:
+                        from PIL import ImageOps
+
+                        im = ImageOps.exif_transpose(im)
+                        meta = {"kind": "image", "width": im.width, "height": im.height, "duration": 0,
+                                "has_audio": False}
+                else:
+                    info = ffmpeg.probe(path)
+                    if info.kind == "image":
+                        raise ffmpeg.FFmpegError("재생 가능한 영상/음성 스트림 없음")
+                    meta = {"kind": info.kind, "width": info.width, "height": info.height,
+                            "duration": info.duration, "has_audio": info.has_audio}
+            except Exception as e:  # noqa: BLE001
+                meta = {"kind": "invalid", "error": str(e)[:200]}
+                log_event(request_id, "media_invalid", f"{filename}: {e}", level="warn")
+        if (transcripts and meta.get("kind") in ("video", "audio") and meta.get("has_audio")
+                and "transcript" not in meta and transcribe.available()):
+            t0 = time.monotonic()
+            try:
+                segs = transcribe.transcribe(path)
+                meta["transcript"] = [[sg.start, sg.end, mask_pii(sg.text)] for sg in segs]
+                log_event(request_id, "transcribed", f"{filename}: {len(segs)}구간, "
+                          f"{time.monotonic() - t0:.1f}초", model=settings.whisper_model)
+            except Exception as e:  # noqa: BLE001
+                meta["transcript"] = []
+                log_event(request_id, "transcribe_failed", f"{filename}: {e}", level="warn")
+        cache[str(aid)] = meta
+        if meta.get("kind") == "invalid":
+            continue
+        w, h = meta.get("width") or 0, meta.get("height") or 0
+        orient = "-" if not (w and h) else ("가로" if w / h > 1.1 else ("세로" if w / h < 0.9 else "정사각"))
+        inv.append({**meta, "no": no, "artifact_id": aid, "filename": filename, "path": path, "orientation": orient})
+        no += 1
+    with session_scope() as s:
+        req = s.get(Request, request_id)
+        _update_fields(req, media_meta=cache)
+    return inv
+
+
+def _transcribe_media(request_id: int) -> str:
+    """요약·문의 등에서 첨부 녹음/영상의 음성을 텍스트로 바꿔 자료에 추가."""
+    import tempfile
+
+    from .media import transcribe
+
+    with session_scope() as s:
+        n = s.scalar(select(func.count(Artifact.id)).where(Artifact.request_id == request_id,
+                                                           Artifact.kind == "input_media")) or 0
+    if not n:
+        return ""
+    texts = []
+    if transcribe.available():
+        with tempfile.TemporaryDirectory(prefix="axt-") as td:
+            for m in _media_inventory(request_id, td, transcripts=True):
+                if m.get("transcript"):
+                    texts.append(f"--- 음성 받아쓰기: {m['filename']} ---\n" + " ".join(t for _, _, t in m["transcript"]))
+    extra = "\n\n".join(texts)
+    with session_scope() as s:
+        req = s.get(Request, request_id)
+        if extra:
+            req.source_text = (req.source_text + "\n\n" + extra).strip()[:settings.llm_max_input_chars * 2]
+        _update_fields(req, transcribed=True)
+    return extra
+
+
+def _run_local_video(request_id: int, fields: dict[str, Any], body: str, source: str, feedback: str,
+                     pii_masked: bool) -> None:
+    import os
+    import tempfile
+
+    from .media import frames
+    from .media import render as mrender
+
+    with session_scope() as s:
+        req = s.get(Request, request_id)
+        unsent = s.scalar(select(Output).where(Output.request_id == request_id, Output.version == req.version,
+                                               Output.sent.is_(False)))
+        prev = s.scalar(select(Output).where(Output.request_id == request_id).order_by(Output.version.desc()))
+        previous_text = prev.text if prev else ""
+        reuse = (unsent.id, unsent.version, dict(unsent.content), unsent.text) \
+            if unsent is not None and (unsent.content or {}).get("mode") == "local" else None
+        ticket = req.ticket
+
+    with tempfile.TemporaryDirectory(prefix="axv-") as td:
+        inv = _media_inventory(request_id, td, transcripts=True)
+        names = {m["no"]: m["filename"] for m in inv}
+        if reuse:
+            output_id, version, content, text = reuse
+            log_event(request_id, "output_resend", "기존 편집 계획으로 다시 렌더링")
+        else:
+            content = shortform.plan(fields, body, source, inv, request_id=request_id,
+                                     previous=previous_text if feedback else "", feedback=feedback)
+            text = shortform.to_text(content, names)
+            with session_scope() as s:
+                req = s.get(Request, request_id)
+                req.version = (req.version or 0) + 1
+                out = Output(request_id=request_id, version=req.version, task_type=TaskType.VIDEO, content=content,
+                             text=text, feedback=feedback[:4000])
+                s.add(out)
+                s.flush()
+                output_id, version = out.id, req.version
+            log_event(request_id, "output_created", f"영상 편집 계획 v{version}" + (" (수정 반영)" if feedback else ""))
+
+        with session_scope() as s:
+            for a in s.scalars(select(Artifact).where(Artifact.output_id == output_id)):
+                s.delete(a)  # 재렌더링 시 이전 결과 정리
+            job = VideoJob(request_id=request_id, output_id=output_id, provider="local", model="ffmpeg",
+                           prompt=content.get("concept", ""), seconds=int(shortform.estimated_duration(content)),
+                           size=",".join(content["aspects"]), status="in_progress")
+            s.add(job)
+            s.flush()
+            job_id = job.id
+
+        t0 = time.monotonic()
+        try:
+            inv_by_no = {m["no"]: m for m in inv}
+            bgm = inv_by_no.get(content.get("bgm") or -1, {}).get("path")
+            bgm_vol = 0.25 if content.get("keep_audio") else 0.8
+            rendered: list[tuple[str, bytes, float]] = []
+            thumb, srt = b"", ""
+            for i, aspect in enumerate(content["aspects"]):
+                w, h = frames.canvas_size(aspect)
+                wd = os.path.join(td, f"r{i}")
+                os.makedirs(wd, exist_ok=True)
+                scenes, caps, title_jpg = shortform.build_scenes(content, inv_by_no, w, h, wd)
+                outp = os.path.join(wd, "out.mp4")
+                res = mrender.render(scenes, w, h, outp, wd, bgm=bgm, bgm_volume=bgm_vol,
+                                     transition=shortform.TRANSITION, timeout=settings.video_render_timeout_sec)
+                with open(outp, "rb") as f:
+                    rendered.append((aspect, f.read(), res.duration))
+                if i == 0:
+                    thumb = title_jpg
+                    srt = mrender.to_srt([(res.starts[k] + a, res.starts[k] + b, t)
+                                          for k, cl in enumerate(caps) for (a, b, t) in cl])
+        except Exception as e:
+            with session_scope() as s:
+                j = s.get(VideoJob, job_id)
+                j.status, j.error = "failed", f"{type(e).__name__}: {str(e)[:1000]}"
+            raise
+
+        elapsed = time.monotonic() - t0
+        with session_scope() as s:
+            first_id = None
+            for aspect, data, dur in rendered:
+                a = Artifact(request_id=request_id, output_id=output_id, kind="video", mime="video/mp4",
+                             filename=f"{ticket}_v{version}_{aspect.replace(':', 'x')}.mp4", size=len(data), data=data)
+                s.add(a)
+                s.flush()
+                first_id = first_id or a.id
+            s.add(Artifact(request_id=request_id, output_id=output_id, kind="thumbnail", mime="image/jpeg",
+                           filename=f"{ticket}_v{version}_썸네일.jpg", size=len(thumb), data=thumb))
+            if srt.strip():
+                b = srt.encode("utf-8")
+                s.add(Artifact(request_id=request_id, output_id=output_id, kind="subtitle",
+                               mime="application/x-subrip", filename=f"{ticket}_v{version}_자막.srt",
+                               size=len(b), data=b))
+            j = s.get(VideoJob, job_id)
+            j.status, j.progress, j.artifact_id = "completed", 100, first_id
+            j.seconds = int(round(rendered[0][2]))
+        from .models import LlmUsage
+
+        with session_scope() as s:
+            s.add(LlmUsage(request_id=request_id, provider="local-ffmpeg", model="ffmpeg", purpose="video_render",
+                           video_seconds=int(sum(r[2] for r in rendered)), latency_ms=int(elapsed * 1000)))
+        log_event(request_id, "video_rendered", " · ".join(
+            f"{a} {d:.1f}초 {len(b) / 1048576:.1f}MB" for a, b, d in rendered) + f" · 렌더링 {elapsed:.0f}초")
+
+    # --- 시안 회신
+    limit = settings.video_max_attach_mb * 1048576
+    with session_scope() as s:
+        arts = list(s.scalars(select(Artifact).where(Artifact.output_id == output_id).order_by(Artifact.id)))
+        attach, links, used = [], [], 0
+        for a in arts:
+            if a.kind == "video" and used + a.size > limit:
+                links.append((a.filename, f"{settings.public_base_url}/files/{a.token}" if settings.public_base_url
+                              else "관리자 화면에서 내려받기"))
+                continue
+            used += a.size
+            attach.append(a)
+        for a in attach:
+            s.expunge(a)
+        req = s.get(Request, request_id)
+        s.expunge(req)
+    vids = [r for r in rendered]
+    note = " · ".join(f"{frames.ASPECT_LABELS.get(a, a)} MP4 {d:.0f}초" for a, _, d in vids) + ", 썸네일(JPG)"
+    if srt.strip():
+        note += ", 자막(SRT)"
+    note += " 첨부"
+    extra = _attachment_section(req)
+    if links:
+        extra.insert(0, ("내려받기 링크(용량이 커서 첨부 대신)", "\n".join(f"· {fn}: {url}" for fn, url in links)))
+    send_reply(request_id, "draft", reply.draft(req, TaskType.VIDEO, text, version, extra=extra,
+                                                attachments_note=note, pii_masked=pii_masked, video_ready=True),
+               artifacts=attach)
+    with session_scope() as s:
+        s.get(Output, output_id).sent = True
+        req = s.get(Request, request_id)
+        req.status = RS.AWAITING_APPROVAL
+        req.retry_count = 0
 
 
 def _fail(request_id: int, e: Exception) -> None:
@@ -517,6 +798,20 @@ def approve(request_id: int, approver: str) -> None:
         out.approved_at = utcnow()
         task_type, version, output_id, content = req.task_type, out.version, out.id, dict(out.content)
     log_event(request_id, "approved", f"v{version} 승인 · {approver}")
+
+    if task_type == TaskType.VIDEO and content.get("mode") == "local":
+        with session_scope() as s:
+            has_video = (s.scalar(select(func.count(Artifact.id)).where(
+                Artifact.output_id == output_id, Artifact.kind == "video")) or 0) > 0
+            req = s.get(Request, request_id)
+            req.status = RS.COMPLETED
+            req.completed_at = utcnow()
+        if has_video:
+            send_reply(request_id, "approved", reply.approved(_get(request_id), version, video=True))
+        else:
+            send_reply(request_id, "video", reply.video_unavailable(
+                _get(request_id), "영상 편집 도구(FFmpeg)가 설정되지 않아 기획안만 확정했습니다."))
+        return
 
     if task_type != TaskType.VIDEO:
         with session_scope() as s:
@@ -661,7 +956,11 @@ def retry_failed() -> int:
 def recover_stuck() -> int:
     cutoff = utcnow() - timedelta(minutes=15)
     with session_scope() as s:
-        rows = list(s.scalars(select(Request).where(Request.status == RS.PROCESSING, Request.updated_at < cutoff)))
+        rows = [r for r in s.scalars(select(Request).where(
+            Request.status.in_([RS.PROCESSING, RS.VIDEO_PROCESSING]), Request.updated_at < cutoff))
+            if not background.is_running(f"req-{r.id}")
+            and not s.scalar(select(VideoJob.id).where(VideoJob.request_id == r.id, VideoJob.provider == "openai",
+                                                       VideoJob.status.in_(["queued", "in_progress"])))]
         for r in rows:
             r.status = RS.FAILED
             r.error = "처리 중 중단됨(재시작 등)"

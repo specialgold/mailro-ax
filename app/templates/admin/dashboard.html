@@ -33,7 +33,7 @@
   <div class="card kpi"><div class="label">평균 시안 수</div><div class="value">{{ k.avg_versions if k.avg_versions is not none else '–' }}</div><div class="hint">수정 반복 정도</div></div>
   <div class="card kpi"><div class="label">AI 토큰</div><div class="value">{{ k.tokens_period|num }}</div><div class="hint">오늘 {{ k.tokens_today|num }}</div></div>
   <div class="card kpi"><div class="label">완료 1건당 토큰</div><div class="value">{{ k.tok_per_req|num }}</div><div class="hint">자원 효율성</div></div>
-  <div class="card kpi"><div class="label">영상 비용(추정)</div><div class="value">${{ '%.2f'|format(k.cost_usd) }}</div><div class="hint">{{ k.video_seconds }}초 생성</div></div>
+  <div class="card kpi"><div class="label">영상 제작</div><div class="value">{{ k.video_seconds|num }}<small>초</small></div><div class="hint">{% if k.cost_usd %}외부 비용 ${{ '%.2f'|format(k.cost_usd) }}{% else %}로컬 렌더링 · 외부 비용 0{% endif %}</div></div>
 </div>
 
 <div class="grid two">

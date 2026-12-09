@@ -232,8 +232,14 @@ def system_page(request: HttpRequest):
 
         tr = get_transport("gmail")
         gmail = tr.health() if hasattr(tr, "health") else None
+    from .. import background
+    from ..media import ffmpeg as ff
+    from ..media import transcribe
+
+    media = {"ffmpeg": ff.version() if ff.available() else "", "whisper": transcribe.status(),
+             "pending": background.pending()}
     return _render(request, "admin/system.html", gmail=gmail, worker=worker.get_kv("worker"),
-                   transports=active_transports(), nav="system")
+                   transports=active_transports(), media=media, nav="system")
 
 
 SAMPLES = [
@@ -247,6 +253,9 @@ SAMPLES = [
     {"label": "홍보영상", "subject": "[영상] 겨울 계절학기 코딩캠프 숏폼",
      "body": "겨울방학 코딩캠프 홍보용 짧은 영상 부탁드립니다.\n기간: 2027년 1월 6일~1월 24일\n대상: 신입생 및 타 전공 학생\n"
              "내용: 파이썬 기초부터 웹 서비스 만들기까지, 수료증 발급\n밝고 경쾌한 분위기로요."},
+    {"label": "영상 편집(첨부)", "subject": "[영상] 해커톤 현장 스케치 숏폼",
+     "body": "첨부한 현장 사진과 영상으로 인스타 릴스용 20초 영상 만들어 주세요.\n행사: 2026 SW 해커톤 / 12월 20일 공학관\n"
+             "밝고 경쾌하게, 마지막에 '내년에도 만나요' 문구 넣어 주세요. (사진·영상 파일을 첨부하세요)"},
     {"label": "회의록 요약", "subject": "[요약] 12월 학과 회의 내용 정리",
      "body": "회의 메모입니다.\n- 졸업작품 전시회: 12/18 공학관 로비, 준비는 김교수님 담당, 포스터 12/12까지\n"
              "- 신입생 OT: 2/24 예정, 장소 미정, 조교 2명 배정 필요\n- 실습실 PC 교체: 예산 승인됨, 1월 중 설치, 행정실 진행\n"

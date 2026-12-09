@@ -68,7 +68,7 @@ class Settings:
 
     # --- 첨부파일 ---
     max_attachment_mb: float = field(default_factory=lambda: _float("MAX_ATTACHMENT_MB", 10))
-    max_total_attachment_mb: float = field(default_factory=lambda: _float("MAX_TOTAL_ATTACHMENT_MB", 20))
+    max_total_attachment_mb: float = field(default_factory=lambda: _float("MAX_TOTAL_ATTACHMENT_MB", 30))
 
     # --- 텍스트 AI (AX 플레이그라운드 제공, 교내 H100) ---
     openai_base_url: str = field(default_factory=lambda: os.getenv("OPENAI_BASE_URL", ""))
@@ -77,8 +77,22 @@ class Settings:
     llm_timeout_sec: float = field(default_factory=lambda: _float("LLM_TIMEOUT_SEC", 180))
     llm_max_input_chars: int = field(default_factory=lambda: _int("LLM_MAX_INPUT_CHARS", 12000))
 
-    # --- 영상 AI (ChatGPT/OpenAI Sora, 별도 키) ---
+    # --- 영상: local(FFmpeg 편집, 기본) | openai(Sora, 별도 크레딧 필요) ---
     video_enabled: bool = field(default_factory=lambda: _bool("VIDEO_ENABLED", True))
+    video_provider: str = field(default_factory=lambda: os.getenv("VIDEO_PROVIDER", "local").strip().lower())
+    video_target_sec: int = field(default_factory=lambda: _int("VIDEO_TARGET_SEC", 20))
+    video_max_sec: int = field(default_factory=lambda: _int("VIDEO_MAX_SEC", 60))
+    video_resolution: int = field(default_factory=lambda: _int("VIDEO_RESOLUTION", 1080))  # 짧은 변 픽셀
+    video_render_timeout_sec: int = field(default_factory=lambda: _int("VIDEO_RENDER_TIMEOUT_SEC", 900))
+    max_media_mb: float = field(default_factory=lambda: _float("MAX_MEDIA_MB", 25))
+    ffmpeg_bin: str = field(default_factory=lambda: os.getenv("FFMPEG_BIN", "ffmpeg"))
+    ffprobe_bin: str = field(default_factory=lambda: os.getenv("FFPROBE_BIN", "ffprobe"))
+    # --- 음성 인식 (로컬 Whisper) ---
+    whisper_enabled: bool = field(default_factory=lambda: _bool("WHISPER_ENABLED", True))
+    whisper_model: str = field(default_factory=lambda: os.getenv("WHISPER_MODEL", "small"))
+    whisper_model_dir: str = field(default_factory=lambda: os.getenv("WHISPER_MODEL_DIR", ""))
+    whisper_max_sec: int = field(default_factory=lambda: _int("WHISPER_MAX_SEC", 1800))
+    # --- (선택) OpenAI Sora ---
     video_api_key: str = field(default_factory=lambda: os.getenv("VIDEO_OPENAI_API_KEY", ""))
     video_base_url: str = field(default_factory=lambda: os.getenv("VIDEO_OPENAI_BASE_URL", ""))
     video_model: str = field(default_factory=lambda: os.getenv("VIDEO_MODEL", "sora-2"))
@@ -86,7 +100,7 @@ class Settings:
     video_size: str = field(default_factory=lambda: os.getenv("VIDEO_SIZE", "720x1280"))
     video_daily_limit: int = field(default_factory=lambda: _int("VIDEO_DAILY_LIMIT", 5))
     video_cost_per_sec_usd: float = field(default_factory=lambda: _float("VIDEO_COST_PER_SEC_USD", 0.10))
-    video_max_attach_mb: float = field(default_factory=lambda: _float("VIDEO_MAX_ATTACH_MB", 20))
+    video_max_attach_mb: float = field(default_factory=lambda: _float("VIDEO_MAX_ATTACH_MB", 15))
 
     # --- 카드뉴스 ---
     card_font_path: str = field(default_factory=lambda: os.getenv("CARD_FONT_PATH", ""))
@@ -100,7 +114,17 @@ class Settings:
 
     @property
     def video_configured(self) -> bool:
-        return self.video_enabled and bool(self.video_api_key)
+        if not self.video_enabled:
+            return False
+        if self.video_provider == "openai":
+            return bool(self.video_api_key)
+        import shutil
+
+        return shutil.which(self.ffmpeg_bin) is not None and shutil.which(self.ffprobe_bin) is not None
+
+    @property
+    def video_local(self) -> bool:
+        return self.video_provider != "openai"
 
     @property
     def gmail_configured(self) -> bool:

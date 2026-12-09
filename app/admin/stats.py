@@ -141,6 +141,6 @@ def usage_daily(s: Session, days: int = 30) -> list[dict[str, Any]]:
         agg[k]["tokens"] += tok or 0
         agg[k]["calls"] += 1
         agg[k]["cost"] += cost or 0
-        if prov == "openai-video":
+        if prov in ("openai-video", "local-ffmpeg"):
             agg[k]["video"] += 1
     return [{"day": k, **v} for k, v in sorted(agg.items(), reverse=True)]

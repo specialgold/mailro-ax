@@ -3,7 +3,7 @@
 {% block body %}
 {% set k = d.kpi %}
 <div class="head">
-  <div><h1>AI 사용량</h1><div class="sub">최근 30일 · 텍스트 AI({{ settings.llm_model }})와 영상 AI({{ settings.video_model }}) 호출 기록</div></div>
+  <div><h1>AI 사용량</h1><div class="sub">최근 30일 · 텍스트 AI({{ settings.llm_model }}), 영상 렌더링({{ settings.video_provider }}) 기록</div></div>
 </div>
 <div class="grid kpis">
   <div class="card kpi"><div class="label">총 호출</div><div class="value">{{ k.llm_calls|num }}</div><div class="hint">실패 {{ k.llm_fail }}</div></div>
@@ -11,7 +11,7 @@
   <div class="card kpi"><div class="label">출력 토큰</div><div class="value">{{ k.completion_tokens|num }}</div></div>
   <div class="card kpi"><div class="label">평균 응답</div><div class="value">{{ k.avg_latency_ms|num }}<small>ms</small></div></div>
   <div class="card kpi"><div class="label">완료 1건당 토큰</div><div class="value">{{ k.tok_per_req|num }}</div></div>
-  <div class="card kpi"><div class="label">영상 비용(추정)</div><div class="value">${{ '%.2f'|format(k.cost_usd) }}</div><div class="hint">{{ k.video_seconds }}초 · 초당 ${{ settings.video_cost_per_sec_usd }}</div></div>
+  <div class="card kpi"><div class="label">영상 제작</div><div class="value">{{ k.video_seconds|num }}<small>초</small></div><div class="hint">외부 비용 ${{ '%.2f'|format(k.cost_usd) }}</div></div>
 </div>
 <div class="grid two">
   <section class="card">

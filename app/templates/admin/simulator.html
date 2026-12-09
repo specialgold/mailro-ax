@@ -24,7 +24,7 @@
               {% if m.atts %}<div class="small muted" style="margin-top:6px">첨부: {{ m.atts|join(', ') }}</div>{% endif %}
             {% else %}
               <iframe class="mailframe" style="height:420px" sandbox src="/admin/outbox/{{ m.id }}" title="회신"></iframe>
-              {% if m.atts %}<div class="thumbs" style="margin-top:8px">{% for aid, fn, mime in m.atts %}{% if mime.startswith('image/') %}<a href="/admin/artifacts/{{ aid }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ aid }}?inline=1" alt="{{ fn }}" loading="lazy"></a>{% else %}<a class="btn sm" href="/admin/artifacts/{{ aid }}">{{ fn }}</a>{% endif %}{% endfor %}</div>{% endif %}
+              {% if m.atts %}<div class="thumbs" style="margin-top:8px">{% for aid, fn, mime in m.atts %}{% if mime.startswith('video/') %}<video src="/admin/artifacts/{{ aid }}?inline=1" controls preload="metadata" style="max-height:300px;border-radius:8px"></video>{% elif mime.startswith('image/') %}<a href="/admin/artifacts/{{ aid }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ aid }}?inline=1" alt="{{ fn }}" loading="lazy"></a>{% else %}<a class="btn sm" href="/admin/artifacts/{{ aid }}">{{ fn }}</a>{% endif %}{% endfor %}</div>{% endif %}
             {% endif %}
           </div>
           {% endfor %}
