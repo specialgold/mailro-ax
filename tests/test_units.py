@@ -211,3 +211,84 @@ def test_simulator_attaches_kit_files(fake_llm):
     with session_scope() as s:
         names = [a.filename for a in s.scalars(select(Artifact).where(Artifact.kind == "input_image"))]
         assert names == ["사진_시상식.jpg"]
+
+
+def test_gmail_query_plus_address_and_reply_to(monkeypatch):
+    from app import config
+
+    monkeypatch.setenv("SERVICE_ADDRESS", "Me+ax@gmail.com")
+    config.reload_settings()
+    q = config.settings.gmail_effective_query
+    assert q.startswith("deliveredto:me+ax@gmail.com") and "in:inbox" not in q
+    monkeypatch.setenv("SERVICE_ADDRESS", "mailro@gmail.com")
+    config.reload_settings()
+    assert config.settings.gmail_effective_query == "in:inbox newer_than:3d"
+    monkeypatch.setenv("GMAIL_QUERY", "label:custom")
+    config.reload_settings()
+    assert config.settings.gmail_effective_query == "label:custom"
+
+    m = build_mime(OutgoingMail(to_email="a@dongseo.ac.kr", subject="Re: x", text="t", reply_to="me+ax@gmail.com"),
+                   from_addr="me@gmail.com", from_name="메일로AX")
+    assert "me+ax@gmail.com" in m["Reply-To"] and "me@gmail.com" in m["From"]
+
+
+def test_gmail_transport_with_fake_service(monkeypatch):
+    """Gmail API를 흉내 내어 수신→처리 라벨→회신(threadId, Reply-To) 흐름을 확인."""
+    import base64
+
+    from app import config
+    from app.mail.gmail import GmailTransport
+
+    monkeypatch.setenv("SERVICE_ADDRESS", "me+ax@gmail.com")
+    config.reload_settings()
+    raw = _raw(frm="staff@dongseo.ac.kr", auth="mx.google.com; dmarc=pass", subject="[SNS] 테스트")
+    calls = {}
+
+    class Exec:
+        def __init__(self, v, name=None, kw=None):
+            self.v, self.name, self.kw = v, name, kw
+
+        def execute(self):
+            if self.name:
+                calls.setdefault(self.name, []).append(self.kw)
+            return self.v
+
+    class Svc:
+        def users(self):
+            return self
+
+        def labels(self):
+            return self
+
+        def messages(self):
+            return self
+
+        def getProfile(self, userId):
+            return Exec({"emailAddress": "me@gmail.com"})
+
+        def list(self, userId, q=None, maxResults=None):
+            if q is None:
+                return Exec({"labels": [{"id": "L1", "name": "AXMAIL-processed"}]})
+            return Exec({"messages": [{"id": "m1"}]}, "list", {"q": q})
+
+        def get(self, userId, id, format):
+            return Exec({"raw": base64.urlsafe_b64encode(raw).decode(), "threadId": "t1"})
+
+        def modify(self, userId, id, body):
+            return Exec({}, "modify", body)
+
+        def send(self, userId, body, media_body):
+            return Exec({"id": "sent1"}, "send", {"body": body, "raw": media_body._fd.getvalue()})
+
+    tr = GmailTransport()
+    tr._service = Svc()
+    mails = tr.fetch_new(5)
+    assert calls["list"][0]["q"].startswith("deliveredto:me+ax@gmail.com") and "-from:me" in calls["list"][0]["q"]
+    assert mails[0].thread_id == "t1" and mails[0].sender_email == "staff@dongseo.ac.kr"
+    tr.mark_processed(mails[0])
+    assert calls["modify"][0] == {"addLabelIds": ["L1"], "removeLabelIds": ["UNREAD"]}
+    assert tr.send(OutgoingMail(to_email="staff@dongseo.ac.kr", subject="Re: [SNS] 테스트", text="ok",
+                                thread_id="t1", in_reply_to="<abc@dongseo.ac.kr>")) == "sent1"
+    sent = calls["send"][0]
+    assert sent["body"] == {"threadId": "t1"}
+    assert b"Reply-To:" in sent["raw"] and b"me+ax@gmail.com" in sent["raw"] and b"From:" in sent["raw"]

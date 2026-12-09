@@ -133,6 +133,8 @@ def build_mime(mail: OutgoingMail, *, from_addr: str, from_name: str = "") -> Em
     domain = from_addr.split("@")[-1] if "@" in from_addr else "axmail.local"
     msg["Message-ID"] = make_msgid(domain=domain)
     msg["Auto-Submitted"] = "auto-replied"  # 자동응답 메일 루프 방지
+    if mail.reply_to and mail.reply_to != from_addr:
+        msg["Reply-To"] = f"{from_name} <{mail.reply_to}>" if from_name else mail.reply_to
     if mail.in_reply_to:
         msg["In-Reply-To"] = mail.in_reply_to
         refs = (mail.references + " " + mail.in_reply_to).strip() if mail.in_reply_to not in mail.references else mail.references

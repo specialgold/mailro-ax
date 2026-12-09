@@ -76,7 +76,8 @@ class Settings:
     gmail_client_id: str = field(default_factory=lambda: os.getenv("GMAIL_CLIENT_ID", ""))
     gmail_client_secret: str = field(default_factory=lambda: os.getenv("GMAIL_CLIENT_SECRET", ""))
     gmail_refresh_token: str = field(default_factory=lambda: os.getenv("GMAIL_REFRESH_TOKEN", ""))
-    gmail_query: str = field(default_factory=lambda: os.getenv("GMAIL_QUERY", "in:inbox newer_than:3d"))
+    # 비워 두면 자동: SERVICE_ADDRESS가 '+주소'(예: me+ax@gmail.com)면 그 주소로 온 메일만 처리
+    gmail_query: str = field(default_factory=lambda: os.getenv("GMAIL_QUERY", "").strip())
     gmail_processed_label: str = field(default_factory=lambda: os.getenv("GMAIL_PROCESSED_LABEL", "AXMAIL-processed"))
 
     # --- 워커 ---
@@ -147,6 +148,15 @@ class Settings:
         import shutil
 
         return shutil.which(self.ffmpeg_bin) is not None and shutil.which(self.ffprobe_bin) is not None
+
+    @property
+    def gmail_effective_query(self) -> str:
+        if self.gmail_query:
+            return self.gmail_query
+        if "+" in self.service_address.split("@")[0]:
+            # 개인 메일함과 함께 쓰는 경우: 서비스용 +주소로 받은 메일만 처리
+            return f"deliveredto:{self.service_address} newer_than:3d -in:spam -in:trash"
+        return "in:inbox newer_than:3d"
 
     @property
     def video_local(self) -> bool:

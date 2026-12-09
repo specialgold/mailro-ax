@@ -15,7 +15,7 @@
         <dt>Gmail OAuth</dt><dd>{{ state(settings.gmail_configured) }}
           {% if gmail %}{% if gmail.ok %} <span class="small">연결됨 · {{ gmail.address }}</span>{% else %}<div class="small lv-error">{{ gmail.error }}</div>{% endif %}{% endif %}</dd>
         <dt>폴링 대상</dt><dd>{{ transports|join(', ') }} · {{ settings.poll_interval_sec }}초 간격 · 1회 최대 {{ settings.max_messages_per_poll }}건</dd>
-        <dt>Gmail 검색</dt><dd class="mono small">{{ settings.gmail_query }} -label:{{ settings.gmail_processed_label }}</dd>
+        <dt>Gmail 검색</dt><dd class="mono small">{{ settings.gmail_effective_query }} -from:me -label:{{ settings.gmail_processed_label }}</dd>
         <dt>텍스트 AI</dt><dd>{{ state(settings.llm_configured) }} <span class="small">{{ settings.llm_model }} · {{ settings.openai_base_url or '기본 URL' }}</span></dd>
         <dt>영상 편집</dt><dd>{{ state(settings.video_configured, off='사용 불가') }} <span class="small">{{ settings.video_provider }}{% if settings.video_local %} · {{ media.ffmpeg or 'FFmpeg 없음' }} · 목표 {{ settings.video_target_sec }}초 · 최대 {{ settings.video_max_sec }}초 · {{ settings.video_resolution }}p{% else %} · {{ settings.video_model }} · 일 {{ settings.video_daily_limit }}건{% endif %}</span></dd>
         <dt>음성 인식</dt><dd class="small">{{ media.whisper }}</dd>

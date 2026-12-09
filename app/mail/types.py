@@ -49,6 +49,7 @@ class OutgoingMail:
     in_reply_to: str = ""
     references: str = ""
     attachments: list[MailAttachment] = field(default_factory=list)
+    reply_to: str = ""
 
 
 class MailTransport(Protocol):

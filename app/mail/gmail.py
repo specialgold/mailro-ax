@@ -25,6 +25,7 @@ class GmailTransport:
         self._service = None
         self._label_id: str | None = None
         self._address: str = ""
+        self._account: str = ""
         self._lock = threading.Lock()
 
     # --- 내부 ---
@@ -63,6 +64,13 @@ class GmailTransport:
         self._label_id = created["id"]
         return self._label_id
 
+    def account_address(self) -> str:
+        """OAuth로 연결된 실제 Gmail 계정 주소."""
+        if not self._account:
+            prof = self._svc().users().getProfile(userId="me").execute()
+            self._account = prof.get("emailAddress", "").lower()
+        return self._account
+
     # --- 인터페이스 ---
     def own_address(self) -> str:
         if not self._address:
@@ -77,7 +85,7 @@ class GmailTransport:
         with self._lock:
             svc = self._svc()
             self._ensure_label()
-            q = f"{settings.gmail_query} -from:me -label:{settings.gmail_processed_label}"
+            q = f"{settings.gmail_effective_query} -from:me -label:{settings.gmail_processed_label}"
             resp = svc.users().messages().list(userId="me", q=q, maxResults=limit).execute()
             ids = [m["id"] for m in resp.get("messages", [])]
             out: list[IncomingMail] = []
@@ -100,7 +108,10 @@ class GmailTransport:
         from googleapiclient.http import MediaIoBaseUpload
 
         with self._lock:
-            mime = build_mime(mail, from_addr=self.own_address(), from_name=settings.service_name)
+            # 보내는 주소는 실제 계정, 답장은 서비스 주소(+주소)로 오도록 Reply-To 지정
+            if settings.service_address and not mail.reply_to:
+                mail.reply_to = settings.service_address
+            mime = build_mime(mail, from_addr=self.account_address(), from_name=settings.service_name)
             raw_bytes = mime.as_bytes()
             body = {"threadId": mail.thread_id} if mail.thread_id else {}
             # 첨부(영상 등)로 커질 수 있으므로 업로드 방식으로 발송 (최대 35MB)
@@ -111,6 +122,7 @@ class GmailTransport:
     def health(self) -> dict:
         try:
             addr = self._svc().users().getProfile(userId="me").execute().get("emailAddress", "")
-            return {"ok": True, "address": addr}
+            label = self._ensure_label()
+            return {"ok": True, "address": addr, "label": bool(label)}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)[:300]}
