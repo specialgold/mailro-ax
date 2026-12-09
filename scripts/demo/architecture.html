@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>메일로AX 아키텍처</title>
+<style>
+  :root { --teal: #0f4c5c; --teal2: #09303a; --teal3: #16657a; --amber: #f2b134; --ink: #0f1f26; --paper: #f6f4ee; --muted: #6b7b86; --line: #d8dee3; --red: #c2413b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); color: var(--ink);
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .scene { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease; padding: 70px 110px; }
+  .scene.on { opacity: 1; }
+  .kicker { display: inline-block; background: var(--amber); color: var(--teal2); font-weight: 800; font-size: 22px; padding: 7px 18px; border-radius: 999px; }
+  h1 { font-size: 58px; margin: 18px 0 8px; letter-spacing: -.02em; }
+  .lead { font-size: 26px; color: var(--muted); margin: 0; }
+  .fx { opacity: 0; transform: translateY(18px); transition: opacity .5s ease, transform .5s ease; }
+  .on .fx { opacity: 1; transform: none; }
+  /* ---------- A */
+  .vs { display: grid; grid-template-columns: 1fr 90px 1fr; gap: 0; margin-top: 70px; align-items: stretch; }
+  .col { border-radius: 26px; padding: 38px 44px; }
+  .col h2 { margin: 0 0 22px; font-size: 38px; }
+  .col.old { background: #fff; border: 2px solid var(--line); }
+  .col.new { background: var(--teal); color: #fff; }
+  .col ul { list-style: none; margin: 0; padding: 0; }
+  .col li { font-size: 31px; padding: 22px 0; border-top: 1px solid rgba(0,0,0,.08); display: flex; gap: 14px; align-items: baseline; }
+  .col.new li { border-top-color: rgba(255,255,255,.15); }
+  .col li b { font-size: 26px; width: 34px; flex: none; }
+  .col.old li b { color: var(--red); }
+  .col.new li b { color: var(--amber); }
+  .arrow { display: grid; place-items: center; font-size: 64px; color: var(--amber); font-weight: 900; }
+  /* ---------- B */
+  svg text { font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .badges { position: absolute; left: 110px; right: 110px; bottom: 54px; display: flex; gap: 18px; justify-content: center; }
+  .badge { background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 12px 26px; font-size: 25px; font-weight: 800; display: flex; gap: 12px; align-items: center; }
+  .badge s { color: var(--red); text-decoration-thickness: 3px; }
+  .badge em { font-style: normal; color: var(--teal3); }
+  .draw { stroke-dasharray: 1400; stroke-dashoffset: 1400; transition: stroke-dashoffset 1.2s ease; }
+  .on .draw { stroke-dashoffset: 0; }
+  /* ---------- C */
+  .hub-wrap { position: absolute; left: 0; right: 0; top: 190px; bottom: 120px; }
+  .legend { position: absolute; right: 110px; top: 92px; display: flex; gap: 26px; font-size: 23px; font-weight: 700; color: var(--muted); }
+  .legend span { display: flex; gap: 10px; align-items: center; }
+  .dot { width: 20px; height: 20px; border-radius: 50%; display: inline-block; }
+  .foot { position: absolute; left: 110px; right: 110px; bottom: 50px; text-align: center; font-size: 27px; font-weight: 700; color: var(--teal); }
+  .foot code { font-family: ui-monospace, Menlo, monospace; background: #fff; border: 1px solid var(--line); padding: 3px 10px; border-radius: 8px; font-size: 23px; color: var(--ink); }
+  /* ---------- D */
+  #D { background: linear-gradient(160deg, var(--teal), var(--teal2)); color: #fff; display: grid; place-items: center; text-align: center; }
+  #D h1 { font-size: 92px; margin: 24px 0 18px; }
+  #D p { font-size: 34px; margin: 0; opacity: .92; }
+  #D small { display: block; margin-top: 46px; font-size: 22px; opacity: .65; }
+</style>
+</head>
+<body>
+
+<!-- A. 왜 메일인가 -->
+<section class="scene" id="A">
+  <span class="kicker fx">왜 메일인가</span>
+  <h1 class="fx" style="transition-delay:.1s">새 시스템을 만들지 않고, 이미 쓰는 메일로 연결합니다</h1>
+  <div class="vs">
+    <div class="col old fx" style="transition-delay:.4s">
+      <h2>새 업무 시스템을 도입하면</h2>
+      <ul>
+        <li class="fx" style="transition-delay:.8s"><b>✕</b>서버 확보 · 도메인 · 고정 공인 IP</li>
+        <li class="fx" style="transition-delay:1.1s"><b>✕</b>방화벽 인바운드 개방 · 보안 검토</li>
+        <li class="fx" style="transition-delay:1.4s"><b>✕</b>새 화면 사용 교육 · 접속 절차</li>
+        <li class="fx" style="transition-delay:1.7s"><b>✕</b>메일로 받은 내용을 다시 입력</li>
+      </ul>
+    </div>
+    <div class="arrow fx" style="transition-delay:2.2s">→</div>
+    <div class="col new fx" style="transition-delay:2.4s">
+      <h2>메일로AX</h2>
+      <ul>
+        <li class="fx" style="transition-delay:2.8s"><b>✓</b>기존 메일 인프라를 그대로 사용</li>
+        <li class="fx" style="transition-delay:3.1s"><b>✓</b>처리기가 메일함을 주기적으로 확인</li>
+        <li class="fx" style="transition-delay:3.4s"><b>✓</b>도메인·고정 IP·포트 개방 불필요</li>
+        <li class="fx" style="transition-delay:3.7s"><b>✓</b>익숙한 메일로 요청하고 결과 수신</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot fx" style="transition-delay:4.3s;bottom:70px;font-size:30px">이용자는 <b>메일 주소 하나</b>만 알면 됩니다 — 교육·설치·접속 절차 없음</div>
+</section>
+
+<!-- B. 아키텍처 -->
+<section class="scene" id="B">
+  <span class="kicker fx">시스템 아키텍처</span>
+  <h1 class="fx" style="transition-delay:.1s">메일이 교내 처리기와 사용자를 잇는 유일한 접점</h1>
+  <svg width="1700" height="640" viewBox="0 0 1700 640" style="position:absolute;left:110px;top:250px">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#16657a"/></marker>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d99a1c"/></marker>
+      <g id="env"><rect x="-22" y="-15" width="44" height="30" rx="5" fill="#fff" stroke="#16657a" stroke-width="3"/><path d="M-20 -12L0 3L20 -12" fill="none" stroke="#16657a" stroke-width="3"/></g>
+      <g id="env2"><rect x="-22" y="-15" width="44" height="30" rx="5" fill="#f2b134" stroke="#9a6a0c" stroke-width="3"/><path d="M-20 -12L0 3L20 -12" fill="none" stroke="#9a6a0c" stroke-width="3"/></g>
+    </defs>
+    <!-- 교내망 경계 -->
+    <g class="fx" style="transition-delay:1.4s">
+      <rect x="700" y="10" width="990" height="560" rx="28" fill="rgba(15,76,92,.05)" stroke="#16657a" stroke-width="3" stroke-dasharray="14 10"/>
+      <text x="730" y="52" font-size="25" font-weight="800" fill="#16657a">교내망 · 인바운드 포트 개방 없음</text>
+    </g>
+    <!-- 이용자 -->
+    <g class="fx" style="transition-delay:.4s">
+      <rect x="0" y="190" width="220" height="200" rx="24" fill="#fff" stroke="#d8dee3" stroke-width="3"/>
+      <circle cx="80" cy="250" r="22" fill="#0f4c5c"/><rect x="52" y="276" width="56" height="44" rx="18" fill="#0f4c5c"/>
+      <circle cx="140" cy="250" r="22" fill="#16657a"/><rect x="112" y="276" width="56" height="44" rx="18" fill="#16657a"/>
+      <text x="110" y="358" font-size="27" font-weight="800" text-anchor="middle">이용자</text>
+      <text x="110" y="378" font-size="17" fill="#6b7b86" text-anchor="middle" dy="6">교수 · 직원 · 학생</text>
+    </g>
+    <!-- 메일 서비스 -->
+    <g class="fx" style="transition-delay:.8s">
+      <rect x="350" y="170" width="250" height="240" rx="24" fill="#fff" stroke="#16657a" stroke-width="3"/>
+      <use href="#env" x="475" y="240" transform="scale(1)"/>
+      <text x="475" y="318" font-size="27" font-weight="800" text-anchor="middle">기존 메일 서비스</text>
+      <text x="475" y="352" font-size="19" fill="#6b7b86" text-anchor="middle">Gmail · 교내 메일</text>
+    </g>
+    <!-- 처리기 -->
+    <g class="fx" style="transition-delay:1.8s">
+      <rect x="760" y="90" width="470" height="450" rx="24" fill="#0f4c5c"/>
+      <text x="995" y="140" font-size="29" font-weight="800" text-anchor="middle" fill="#fff">메일로AX 처리기</text>
+      <text x="995" y="170" font-size="18" text-anchor="middle" fill="#9fc5cf">교내 서버 · AX 플레이그라운드</text>
+      <g font-size="21" font-weight="700" fill="#fff">
+        <rect x="800" y="192" width="390" height="46" rx="10" fill="#16657a"/><text x="995" y="223" text-anchor="middle">① 새 요청 확인 (나가는 연결)</text>
+        <rect x="800" y="248" width="390" height="46" rx="10" fill="#16657a"/><text x="995" y="279" text-anchor="middle">② 발신자 권한 · 첨부 보안 점검</text>
+        <rect x="800" y="304" width="390" height="46" rx="10" fill="#16657a"/><text x="995" y="335" text-anchor="middle">③ 개인정보 점검 · 요청 분류</text>
+        <rect x="800" y="360" width="390" height="46" rx="10" fill="#16657a"/><text x="995" y="391" text-anchor="middle">④ 업무 모듈 처리 · 출력 검증</text>
+        <rect x="800" y="416" width="390" height="46" rx="10" fill="#d99a1c"/><text x="995" y="447" text-anchor="middle" fill="#09303a">⑤ 회신 · 승인 · 이력 기록</text>
+      </g>
+      <text x="995" y="510" font-size="18" text-anchor="middle" fill="#9fc5cf">중복 방지 · 실패 재시도 · 감사 기록</text>
+    </g>
+    <!-- 모듈 -->
+    <g class="fx" style="transition-delay:2.3s" font-size="23" font-weight="800">
+      <rect x="1320" y="90" width="330" height="92" rx="18" fill="#fff" stroke="#d8dee3" stroke-width="3"/>
+      <text x="1485" y="130" text-anchor="middle">교내 AI</text><text x="1485" y="160" font-size="17" font-weight="600" fill="#6b7b86" text-anchor="middle">ax-local · 자료 외부 전송 없음</text>
+      <rect x="1320" y="200" width="330" height="92" rx="18" fill="#fff" stroke="#d8dee3" stroke-width="3"/>
+      <text x="1485" y="240" text-anchor="middle">영상 편집</text><text x="1485" y="270" font-size="17" font-weight="600" fill="#6b7b86" text-anchor="middle">FFmpeg 합성 · 비율 변환</text>
+      <rect x="1320" y="310" width="330" height="92" rx="18" fill="#fff" stroke="#d8dee3" stroke-width="3"/>
+      <text x="1485" y="350" text-anchor="middle">음성 인식</text><text x="1485" y="380" font-size="17" font-weight="600" fill="#6b7b86" text-anchor="middle">Whisper 로컬 모델 · 자막</text>
+      <rect x="1320" y="420" width="330" height="92" rx="18" fill="#fff" stroke="#d8dee3" stroke-width="3"/>
+      <text x="1485" y="460" text-anchor="middle">관리자 대시보드</text><text x="1485" y="490" font-size="17" font-weight="600" fill="#6b7b86" text-anchor="middle">통계 · 처리 이력 · 토큰</text>
+    </g>
+    <!-- 연결선 -->
+    <path class="draw" style="transition-delay:.9s" d="M222 260 L346 260" stroke="#16657a" stroke-width="4" fill="none" marker-end="url(#ah)"/>
+    <path class="draw" style="transition-delay:2.0s" d="M756 230 L604 230" stroke="#16657a" stroke-width="4" fill="none" marker-end="url(#ah)"/>
+    <path class="draw" style="transition-delay:2.0s" d="M756 440 L604 440 L604 412" stroke="#d99a1c" stroke-width="4" fill="none"/>
+    <path class="draw" style="transition-delay:1.0s" d="M346 330 L222 330" stroke="#d99a1c" stroke-width="4" fill="none" marker-end="url(#ah2)"/>
+    <path class="draw" style="transition-delay:2.5s" d="M1232 136 L1316 136 M1232 246 L1316 246 M1232 356 L1316 356 M1232 466 L1316 466" stroke="#16657a" stroke-width="4" fill="none"/>
+    <g class="fx" style="transition-delay:2.6s" font-size="19" font-weight="700">
+      <text x="652" y="214" text-anchor="middle" fill="#16657a">가져오기</text>
+      <text x="652" y="472" text-anchor="middle" fill="#9a6a0c">회신</text>
+      <text x="284" y="246" text-anchor="middle" fill="#16657a">요청</text>
+      <text x="284" y="362" text-anchor="middle" fill="#9a6a0c">결과</text>
+    </g>
+    <!-- 흐르는 메일 -->
+    <g id="flow">
+      <use href="#env" id="e1" style="opacity:0"><animateMotion id="m1" dur="1.0s" begin="indefinite" fill="freeze" path="M232 260 L330 260"/></use>
+      <use href="#env" id="e2" style="opacity:0"><animateMotion id="m2" dur="1.0s" begin="indefinite" fill="freeze" path="M616 230 L742 230"/></use>
+      <use href="#env" id="e3" style="opacity:0"><animateMotion id="m3" dur="0.8s" begin="indefinite" fill="freeze" path="M1240 246 L1300 246"/></use>
+      <use href="#env2" id="e4" style="opacity:0"><animateMotion id="m4" dur="1.2s" begin="indefinite" fill="freeze" path="M742 440 L620 440 L620 418"/></use>
+      <use href="#env2" id="e5" style="opacity:0"><animateMotion id="m5" dur="1.0s" begin="indefinite" fill="freeze" path="M330 330 L236 330"/></use>
+    </g>
+  </svg>
+  <div class="badges">
+    <span class="badge fx" style="transition-delay:4.0s"><b style="color:#c2413b">✕</b>별도 도메인 · <em>필요 없음</em></span>
+    <span class="badge fx" style="transition-delay:4.3s"><b style="color:#c2413b">✕</b>고정 공인 IP · <em>필요 없음</em></span>
+    <span class="badge fx" style="transition-delay:4.6s"><b style="color:#c2413b">✕</b>인바운드 포트 개방 · <em>필요 없음</em></span>
+    <span class="badge fx" style="transition-delay:4.9s"><b style="color:#c2413b">✕</b>새 사용자 화면 · <em>필요 없음</em></span>
+  </div>
+</section>
+
+<!-- C. 확장 -->
+<section class="scene" id="C">
+  <span class="kicker fx">확장 구조</span>
+  <h1 class="fx" style="transition-delay:.1s">업무 모듈만 더하면, 메일로 연결되는 교내 서비스가 늘어납니다</h1>
+  <div class="legend fx" style="transition-delay:.3s"><span><i class="dot" style="background:#0f4c5c"></i>현재 동작</span><span><i class="dot" style="border:3px dashed #d99a1c"></i>확장 예정</span></div>
+  <div class="hub-wrap">
+    <svg width="1920" height="700" viewBox="0 0 1920 700" id="hub"></svg>
+  </div>
+  <div class="foot fx" style="transition-delay:3.6s">향후 업무별 주소로 바로 연결 — <code>promo+ax@</code> 홍보 · <code>minutes+ax@</code> 회의록 · <code>forms+ax@</code> 신청서 점검 · <code>news+ax@</code> 뉴스레터</div>
+</section>
+
+<!-- D. 마무리 -->
+<section class="scene" id="D">
+  <div>
+    <span class="kicker fx" style="font-size:26px">메일로AX</span>
+    <h1 class="fx" style="transition-delay:.2s">메일 한 통으로 AX</h1>
+    <p class="fx" style="transition-delay:.5s">별도 도메인·서버 공개 없이, 익숙한 메일로 교내 시스템을 연결합니다</p>
+    <small class="fx" style="transition-delay:.8s">동서대학교 · DSU AI 챌린지 2026</small>
+  </div>
+</section>
+
+<script>
+// C: 허브-스포크 다이어그램 생성
+(function () {
+  var svg = document.getElementById('hub'), NS = 'http://www.w3.org/2000/svg';
+  var cx = 960, cy = 340;
+  var nodes = [
+    ['SNS 게시 문구', '채널별 문구·해시태그', 1], ['카드뉴스', '문구 + 이미지 렌더링', 1], ['숏폼 영상 편집', '사진·영상·자막 합성', 1],
+    ['문서·회의록 요약', '녹음 받아쓰기 포함', 1], ['신청서 사전 점검', '누락·형식 오류 안내', 0], ['학과 뉴스레터', '소식 취합 → 승인 후 발송', 0],
+    ['규정·업무 안내', '내부 자료 검색(RAG)', 0], ['SNS 자동 게시', '공식 API · 승인 후 예약', 0], ['강의자료 가공', '요약·자막·확인 문제', 0],
+    ['학사·행정 연동', '실적 취합 · 결재 문서', 0]
+  ];
+  function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+  var rx = 640, ry = 265;
+  nodes.forEach(function (n, i) {
+    var a = -Math.PI / 2 + i * 2 * Math.PI / nodes.length;
+    var x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a);
+    var g = el('g', { class: 'spoke', 'data-i': i, style: 'opacity:0; transition: opacity .5s ease ' + (0.9 + i * 0.22) + 's' });
+    var line = el('line', { x1: cx, y1: cy, x2: x, y2: y, stroke: n[2] ? '#16657a' : '#d99a1c', 'stroke-width': 4, 'stroke-dasharray': n[2] ? '0' : '12 10' }, g);
+    var w = 290, h = 92;
+    el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 18, fill: n[2] ? '#0f4c5c' : '#fff', stroke: n[2] ? '#0f4c5c' : '#d99a1c', 'stroke-width': 3, 'stroke-dasharray': n[2] ? '0' : '10 8' }, g);
+    var t1 = el('text', { x: x, y: y - 6, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 800, fill: n[2] ? '#fff' : '#0f1f26' }, g); t1.textContent = n[0];
+    var t2 = el('text', { x: x, y: y + 26, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 600, fill: n[2] ? '#9fc5cf' : '#6b7b86' }, g); t2.textContent = n[1];
+  });
+  var core = el('g', { id: 'core', style: 'opacity:0; transition: opacity .6s ease .3s' });
+  el('circle', { cx: cx, cy: cy, r: 150, fill: '#f2b134' }, core);
+  el('circle', { cx: cx, cy: cy, r: 150, fill: 'none', stroke: '#fff', 'stroke-width': 6, opacity: .6 }, core);
+  var a1 = el('text', { x: cx, y: cy - 30, 'text-anchor': 'middle', 'font-size': 36, 'font-weight': 900, fill: '#09303a' }, core); a1.textContent = '메일로AX';
+  var a2 = el('text', { x: cx, y: cy + 8, 'text-anchor': 'middle', 'font-size': 24, 'font-weight': 800, fill: '#09303a' }, core); a2.textContent = '공통 기반';
+  var a3 = el('text', { x: cx, y: cy + 44, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: '#3b3014' }, core); a3.textContent = '접수 · 보안 · 개인정보';
+  var a4 = el('text', { x: cx, y: cy + 68, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: '#3b3014' }, core); a4.textContent = '승인 · 회신 · 감사 기록';
+})();
+
+// 타임라인
+var T = { A: [0, 7.2], B: [7.2, 18.4], C: [18.4, 28.6], D: [28.6, 33] };
+function show(id) {
+  document.querySelectorAll('.scene').forEach(function (s) { s.classList.toggle('on', s.id === id); });
+  if (id === 'B') setTimeout(runFlow, 3200);
+  if (id === 'C') {
+    var core = document.getElementById('core'); requestAnimationFrame(function () { core.style.opacity = 1; });
+    document.querySelectorAll('.spoke').forEach(function (g) { requestAnimationFrame(function () { g.style.opacity = 1; }); });
+  }
+}
+function runFlow() {
+  var gaps = [0, 1200, 2400, 3500, 4900], durs = [1000, 1000, 800, 1200, 1000];
+  [1, 2, 3, 4, 5].forEach(function (n, i) {
+    setTimeout(function () {
+      var e = document.getElementById('e' + n); e.style.opacity = 1;
+      document.getElementById('m' + n).beginElement();
+      setTimeout(function () { e.style.opacity = 0; }, durs[i] + 150);
+    }, gaps[i]);
+  });
+}
+window.__start = function () {
+  Object.keys(T).forEach(function (k) { setTimeout(function () { show(k); }, T[k][0] * 1000); });
+  return 33;
+};
+</script>
+</body>
+</html>

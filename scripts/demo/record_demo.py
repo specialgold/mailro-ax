@@ -196,31 +196,72 @@ def record(base: str, out_webm_dir: str, demo_note: bool) -> dict:
         page.evaluate(OVERLAY_JS)
         d.cap("⑥ 대시보드: 처리 현황·처리 시간·토큰 사용량", "")
         d.wait(3500)
-        d.card("메일로AX", "메일 한 통으로 AX", "익숙한 이메일로 요청하고, AI 결과를 메일로 받습니다", "동서대학교 · DSU AI 챌린지 2026", 3500)
+        d.cap("")
         d.marks["end"] = d.now()
         ctx.close()
         browser.close()
     return d.marks
 
 
-def post(webm: str, marks: dict, out: str, bgm: str | None, speed: float = 4.0) -> None:
-    """처리 대기 구간을 빨리감기하고, 배경음악을 깔아 MP4로 만든다."""
+ARCH_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "architecture.html")
+MAX_TOTAL = 120.0
+
+
+def record_arch(out_dir: str) -> float:
+    """아키텍처·확장 구조 애니메이션(architecture.html)을 1080p로 녹화."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", headless=True)
+        ctx = browser.new_context(viewport={"width": 1920, "height": 1080}, record_video_dir=out_dir,
+                                  record_video_size={"width": 1920, "height": 1080})
+        page = ctx.new_page()
+        page.goto("file://" + ARCH_HTML)
+        page.wait_for_timeout(400)
+        dur = page.evaluate("window.__start()")
+        page.wait_for_timeout(int(dur * 1000) + 300)
+        lead = 0.4 + 0.1  # 페이지 로드 대기 + 시작 지연(녹화 시작 시점 기준)
+        ctx.close()
+        browser.close()
+    return float(dur), lead
+
+
+def post(webm: str, marks: dict, out: str, bgm: str | None, speed: float = 4.0,
+         arch: str | None = None, arch_dur: float = 0.0, arch_lead: float = 0.0) -> float:
+    """처리 대기 구간을 빨리감기하고, 아키텍처 파트를 이어 붙이고, 배경음악을 깔아 MP4로 만든다."""
     a, b = marks["wait_start"] + 1.2, marks["wait_end"] - 0.3
+    main_dur = marks["end"] - (b - a) * (1 - 1 / speed)
+    fade = 0.5
     fc = (f"[0:v]fps=30,split=3[s0][s1][s2];"
           f"[s0]trim=0:{a:.2f},setpts=PTS-STARTPTS[p0];"
           f"[s1]trim={a:.2f}:{b:.2f},setpts=(PTS-STARTPTS)/{speed}[p1];"
           f"[s2]trim=start={b:.2f},setpts=PTS-STARTPTS[p2];"
-          f"[p0][p1][p2]concat=n=3:v=1:a=0,scale=1920:1080:flags=lanczos,unsharp=5:5:0.4,format=yuv420p[v]")
+          f"[p0][p1][p2]concat=n=3:v=1:a=0,scale=1920:1080:flags=lanczos,unsharp=5:5:0.4,format=yuv420p,"
+          f"trim=0:{main_dur:.2f},setpts=PTS-STARTPTS,settb=AVTB,fps=30[m]")
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", webm]
-    total = marks["end"] - (b - a) * (1 - 1 / speed)
+    n_in = 1
+    if arch:
+        args += ["-i", arch]
+        fc += (f";[1:v]fps=30,trim={arch_lead:.2f}:{arch_lead + arch_dur:.2f},setpts=PTS-STARTPTS,"
+               f"scale=1920:1080,format=yuv420p,settb=AVTB,fps=30[ar];"
+               f"[m][ar]xfade=transition=fade:duration={fade}:offset={main_dur - fade:.2f}[v]")
+        total = main_dur + arch_dur - fade
+        n_in = 2
+    else:
+        fc += ";[m]null[v]"
+        total = main_dur
+    if total > MAX_TOTAL:
+        raise SystemExit(f"전체 길이 {total:.1f}초 — {MAX_TOTAL:.0f}초를 넘습니다.")
     if bgm:
         args += ["-stream_loop", "-1", "-i", bgm]
-        fc += f";[1:a]volume=0.35,atrim=0:{total:.2f},afade=t=in:d=1,afade=t=out:st={max(total - 2.5, 0):.2f}:d=2.5[a]"
+        fc += (f";[{n_in}:a]volume=0.35,atrim=0:{total:.2f},afade=t=in:d=1,"
+               f"afade=t=out:st={max(total - 3, 0):.2f}:d=3[a]")
     args += ["-filter_complex", fc, "-map", "[v]"]
     if bgm:
         args += ["-map", "[a]", "-c:a", "aac", "-b:a", "128k"]
     args += ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-movflags", "+faststart", "-t", f"{total:.2f}", out]
     subprocess.run(args, check=True)
+    return total
 
 
 def main() -> None:
@@ -235,22 +276,29 @@ def main() -> None:
     marks = record(args.base, tmp, not args.no_demo_note)
     webm = glob.glob(os.path.join(tmp, "*.webm"))[0]
     print("녹화 완료", {k: round(v, 1) for k, v in marks.items()})
+    tmp2 = tempfile.mkdtemp(prefix="axarch-")
+    arch_dur, arch_lead = record_arch(tmp2)
+    arch = glob.glob(os.path.join(tmp2, "*.webm"))[0]
+    print("아키텍처 녹화 완료", round(arch_dur, 1))
     bgm = os.path.join(os.path.dirname(__file__), "..", "..", "app", "static", "samples", "배경음악_밝은분위기.mp3")
     if shutil.which("ffmpeg"):
-        post(webm, marks, args.out, bgm if os.path.exists(bgm) else None)
+        post(webm, marks, args.out, bgm if os.path.exists(bgm) else None, arch=arch, arch_dur=arch_dur,
+             arch_lead=arch_lead)
     else:  # Docker 안의 ffmpeg로 후처리
         work = os.path.abspath(os.path.dirname(args.out))
         shutil.copy(webm, os.path.join(work, "_raw.webm"))
+        shutil.copy(arch, os.path.join(work, "_arch.webm"))
         shutil.copy(bgm, os.path.join(work, "_bgm.mp3"))
         import json
 
         code = ("import json,sys;sys.path.insert(0,'/scripts');from record_demo import post;"
-                f"post('/w/_raw.webm', json.loads({json.dumps(json.dumps(marks))}), '/w/{os.path.basename(args.out)}', '/w/_bgm.mp3')")
+                f"t=post('/w/_raw.webm', json.loads({json.dumps(json.dumps(marks))}), '/w/{os.path.basename(args.out)}', "
+                f"'/w/_bgm.mp3', arch='/w/_arch.webm', arch_dur={arch_dur}, arch_lead={arch_lead});print('총 길이', round(t,1), '초')")
         subprocess.run(["docker", "run", "--rm", "-u", "root", "-v", f"{work}:/w",
                         "-v", f"{os.path.abspath(os.path.dirname(__file__))}:/scripts:ro", args.ffmpeg_docker,
                         "python", "-c", code], check=True)
-        os.remove(os.path.join(work, "_raw.webm"))
-        os.remove(os.path.join(work, "_bgm.mp3"))
+        for f in ("_raw.webm", "_arch.webm", "_bgm.mp3"):
+            os.remove(os.path.join(work, f))
     print("완성:", os.path.abspath(args.out))
 
 
