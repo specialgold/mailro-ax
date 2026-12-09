@@ -170,3 +170,44 @@ def test_internal_workspace_mail_without_auth_header(monkeypatch):
     m = parse_raw(_raw(frm="p@g.dongseo.ac.kr"), transport="gmail", message_id="i", thread_id="i")
     assert check_sender(m, "ax@g.dongseo.ac.kr").action == "allow"
     assert check_sender(m, "ax@gmail.com").action == "block"
+
+
+def test_home_manual_and_kit(monkeypatch):
+    monkeypatch.setenv("SERVICE_ADDRESS", "mailro.ax@gmail.com")
+    from app import config
+    from fastapi.testclient import TestClient
+
+    config.reload_settings()
+    from app.main import app
+
+    with TestClient(app) as c:
+        html = c.get("/").text
+        assert "mailro.ax@gmail.com" in html and "[카드뉴스]" in html and "테스트 키트" in html
+        assert "mailto:mailro.ax@gmail.com?subject=" in html and "mail.google.com/mail/?view=cm" in html
+        z = c.get("/samples/kit.zip")
+        assert z.status_code == 200 and z.content[:2] == b"PK"
+        import io
+        import zipfile
+
+        names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+        assert "예시_메일_본문.txt" in names and "사진_캠퍼스.jpg" in names
+        assert c.get("/static/samples/%EC%82%AC%EC%A7%84_%EC%BA%A0%ED%8D%BC%EC%8A%A4.jpg").status_code == 200
+        sim = c.get("/admin/simulator?subject=%5BSNS%5D%20x&body=hello&samples=사진_캠퍼스.jpg").text
+        assert "hello</textarea>" in sim and 'value="사진_캠퍼스.jpg" checked' in sim
+
+
+def test_simulator_attaches_kit_files(fake_llm):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+
+    from app.db import session_scope
+    from app.main import app
+    from app.models import Artifact
+
+    with TestClient(app) as c:
+        r = c.post("/admin/simulator/send", data={"sender": "staff@dongseo.ac.kr", "subject": "[카드뉴스] 수상",
+                                                  "body": "수상 소식 12월 5일", "kit": ["사진_시상식.jpg", "../../etc/passwd"]})
+        assert r.status_code == 200
+    with session_scope() as s:
+        names = [a.filename for a in s.scalars(select(Artifact).where(Artifact.kind == "input_image"))]
+        assert names == ["사진_시상식.jpg"]

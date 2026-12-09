@@ -167,7 +167,8 @@ def usage_page(request: HttpRequest, s: Session = Depends(get_session)):
 # ------------------------------------------------------------------ 시뮬레이터
 
 @router.get("/simulator", response_class=HTMLResponse)
-def simulator(request: HttpRequest, thread: str = "", s: Session = Depends(get_session)):
+def simulator(request: HttpRequest, thread: str = "", subject: str = "", body: str = "", samples: str = "",
+              s: Session = Depends(get_session)):
     threads = s.execute(select(LocalMessage.thread_id, func.min(LocalMessage.subject), func.max(LocalMessage.id),
                                func.count(LocalMessage.id))
                         .group_by(LocalMessage.thread_id).order_by(func.max(LocalMessage.id).desc()).limit(30)).all()
@@ -186,16 +187,28 @@ def simulator(request: HttpRequest, thread: str = "", s: Session = Depends(get_s
     req = s.scalar(select(Request).where(Request.thread_id == thread).order_by(Request.id.desc())) if thread else None
     last_in = s.scalar(select(LocalMessage).where(LocalMessage.thread_id == thread)
                        .order_by(LocalMessage.id.desc())) if thread else None
-    samples = SAMPLES
+    from .. import manual
+
+    picked = {x for x in samples.split(",") if x}
     return _render(request, "admin/simulator.html", threads=threads, thread=thread, convo=convo, req=req,
-                   last_in=last_in, samples=samples, nav="simulator",
+                   last_in=last_in, samples=SAMPLES, nav="simulator", prefill_subject=subject,
+                   prefill_body=body, kit=manual.sample_files(), picked=picked,
                    default_sender=(settings.admin_emails[0] if settings.admin_emails else "tester@dongseo.ac.kr"))
 
 
 @router.post("/simulator/send", dependencies=[Depends(check_same_origin)])
 async def simulator_send(sender: str = Form(...), subject: str = Form(""), body: str = Form(""),
-                         thread: str = Form(""), files: list[UploadFile] = File(default=[])):
+                         thread: str = Form(""), files: list[UploadFile] = File(default=[]),
+                         kit: list[str] = Form(default=[])):
+    import mimetypes
+
+    from .. import manual
+
     atts = []
+    for name in kit:  # 테스트 키트 샘플 첨부 (허용 목록만)
+        p = manual.sample_path(name)
+        if p:
+            atts.append((name, mimetypes.guess_type(name)[0] or "application/octet-stream", p.read_bytes()))
     for f in files or []:
         if f.filename:
             data = await f.read()
@@ -242,27 +255,18 @@ def system_page(request: HttpRequest):
                    transports=active_transports(), media=media, nav="system")
 
 
-SAMPLES = [
-    {"label": "SNS 게시문구", "subject": "[SNS] 2026 SW 해커톤 참가자 모집 홍보",
-     "body": "안녕하세요. 소프트웨어학과 행사 홍보 부탁드립니다.\n\n행사명: 2026 동서 SW 해커톤\n일시: 2026년 12월 20일(토) 10:00~22:00\n"
-             "장소: 공학관 101호\n대상: 소프트웨어학과 재학생 (2~4인 팀)\n시상: 대상 1팀, 우수상 2팀\n신청: 12월 15일까지 학과 홈페이지\n"
-             "문의: 학과사무실 051-320-0000\n\n인스타그램이랑 페이스북용으로 부탁드려요."},
-    {"label": "카드뉴스", "subject": "[카드뉴스] 학생 수상 소식",
-     "body": "컴퓨터공학부 학생팀(팀명: 메일봇)이 2026 대학생 AI 경진대회에서 최우수상을 받았습니다.\n"
-             "작품: 이메일 기반 업무 자동화 서비스\n시상일: 12월 5일\n지도교수: 홍길동 교수\n카드뉴스 4~5장으로 만들어 주세요."},
-    {"label": "홍보영상", "subject": "[영상] 겨울 계절학기 코딩캠프 숏폼",
-     "body": "겨울방학 코딩캠프 홍보용 짧은 영상 부탁드립니다.\n기간: 2027년 1월 6일~1월 24일\n대상: 신입생 및 타 전공 학생\n"
-             "내용: 파이썬 기초부터 웹 서비스 만들기까지, 수료증 발급\n밝고 경쾌한 분위기로요."},
-    {"label": "영상 편집(첨부)", "subject": "[영상] 해커톤 현장 스케치 숏폼",
-     "body": "첨부한 현장 사진과 영상으로 인스타 릴스용 20초 영상 만들어 주세요.\n행사: 2026 SW 해커톤 / 12월 20일 공학관\n"
-             "밝고 경쾌하게, 마지막에 '내년에도 만나요' 문구 넣어 주세요. (사진·영상 파일을 첨부하세요)"},
-    {"label": "회의록 요약", "subject": "[요약] 12월 학과 회의 내용 정리",
-     "body": "회의 메모입니다.\n- 졸업작품 전시회: 12/18 공학관 로비, 준비는 김교수님 담당, 포스터 12/12까지\n"
-             "- 신입생 OT: 2/24 예정, 장소 미정, 조교 2명 배정 필요\n- 실습실 PC 교체: 예산 승인됨, 1월 중 설치, 행정실 진행\n"
-             "- 다음 회의 1/8\n정리해서 담당자별 할 일 뽑아주세요."},
-    {"label": "보완요청 유도", "subject": "[카드뉴스] 특강 홍보",
-     "body": "다음 주 특강 카드뉴스 부탁해요."},
-    {"label": "개인정보 차단", "subject": "[문의] 장학금 신청 확인",
-     "body": "학생 김철수 주민번호 030101-3123456 장학금 신청 확인 부탁드립니다."},
-    {"label": "사용 안내", "subject": "도움말", "body": "사용법 알려주세요"},
-]
+def _samples() -> list[dict]:
+    from .. import manual
+
+    out = [{"label": f["name"], "subject": f["ex_subject"], "body": f["ex_body"], "files": ",".join(f["ex_files"])}
+           for f in manual.FORMS]
+    out += [
+        {"label": "보완요청 유도", "subject": "[카드뉴스] 특강 홍보", "body": "다음 주 특강 카드뉴스 부탁해요.", "files": ""},
+        {"label": "개인정보 차단", "subject": "[문의] 장학금 신청 확인",
+         "body": "학생 김철수 주민번호 030101-3123456 장학금 신청 확인 부탁드립니다.", "files": ""},
+        {"label": "사용 안내", "subject": "도움말", "body": "사용법 알려주세요", "files": ""},
+    ]
+    return out
+
+
+SAMPLES = _samples()

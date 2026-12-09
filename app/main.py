@@ -53,7 +53,26 @@ def healthz():
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: HttpRequest):
-    return templates.TemplateResponse(request, "home.html", {"address": settings.service_address})
+    from . import manual
+
+    return templates.TemplateResponse(request, "home.html", {
+        "address": settings.service_address,
+        "domains": settings.allowed_domains,
+        "forms": manual.forms_with_links(settings.service_address),
+        "commands": manual.REPLY_COMMANDS,
+        "samples": manual.sample_files(),
+        "kit_size": len(manual.kit_zip()),
+        "max_mb": settings.max_attachment_mb,
+        "media_mb": settings.max_media_mb,
+    })
+
+
+@app.get("/samples/kit.zip")
+def sample_kit():
+    from . import manual
+
+    return Response(manual.kit_zip(), media_type="application/zip", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''" + quote("메일로AX_테스트키트.zip")})
 
 
 @app.get("/files/{token}")
