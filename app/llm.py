@@ -1,0 +1,136 @@
+"""텍스트 AI 호출 래퍼 (AX 플레이그라운드 ax-local, OpenAI 호환 API).
+
+모든 호출의 토큰·지연시간을 llm_usage 테이블에 기록한다.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+from .config import settings
+from .db import session_scope
+from .models import LlmUsage
+
+log = logging.getLogger(__name__)
+
+
+class LlmError(RuntimeError):
+    pass
+
+
+@dataclass
+class LlmResult:
+    text: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+# 테스트/데모용으로 교체 가능한 백엔드: (messages, max_tokens, temperature, json_mode) -> LlmResult
+Backend = Callable[[list[dict[str, str]], int, float, bool], LlmResult]
+_backend: Optional[Backend] = None
+_client = None
+
+
+def set_backend(fn: Optional[Backend]) -> None:
+    global _backend
+    _backend = fn
+
+
+def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature: float, json_mode: bool) -> LlmResult:
+    global _client
+    if not settings.llm_configured:
+        raise LlmError("AI 설정(OPENAI_API_KEY)이 없습니다.")
+    if _client is None:
+        from openai import OpenAI
+
+        _client = OpenAI(
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url or None,
+            timeout=settings.llm_timeout_sec,
+            max_retries=2,
+        )
+    kwargs: dict[str, Any] = dict(model=settings.llm_model, messages=messages, max_tokens=max_tokens,
+                                  temperature=temperature)
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+    try:
+        resp = _client.chat.completions.create(**kwargs)
+    except Exception as e:  # json_object 미지원 서버 대비
+        if json_mode and "response_format" in str(e):
+            kwargs.pop("response_format", None)
+            resp = _client.chat.completions.create(**kwargs)
+        else:
+            raise
+    text = resp.choices[0].message.content or ""
+    u = getattr(resp, "usage", None)
+    return LlmResult(text=text, prompt_tokens=getattr(u, "prompt_tokens", 0) or 0,
+                     completion_tokens=getattr(u, "completion_tokens", 0) or 0)
+
+
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+def clean(text: str) -> str:
+    return _THINK.sub("", text).strip()
+
+
+def chat(system: str, user: str, *, purpose: str, request_id: Optional[int] = None,
+         max_tokens: int = 1500, temperature: float = 0.4, json_mode: bool = False) -> str:
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    backend = _backend or _openai_backend
+    t0 = time.monotonic()
+    ok = True
+    res = LlmResult(text="")
+    try:
+        res = backend(messages, max_tokens, temperature, json_mode)
+        return clean(res.text)
+    except Exception as e:
+        ok = False
+        raise LlmError(f"AI 호출 실패: {type(e).__name__}: {str(e)[:200]}") from e
+    finally:
+        try:
+            with session_scope() as s:
+                s.add(LlmUsage(
+                    request_id=request_id, provider="ax-local", model=settings.llm_model, purpose=purpose,
+                    prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens,
+                    total_tokens=res.prompt_tokens + res.completion_tokens,
+                    latency_ms=int((time.monotonic() - t0) * 1000), success=ok,
+                ))
+        except Exception:  # noqa: BLE001
+            log.exception("usage 기록 실패")
+
+
+def parse_json(text: str) -> dict[str, Any]:
+    t = clean(text)
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t.strip())
+    try:
+        v = json.loads(t)
+        if isinstance(v, dict):
+            return v
+    except json.JSONDecodeError:
+        pass
+    start = t.find("{")
+    end = t.rfind("}")
+    if start >= 0 and end > start:
+        v = json.loads(t[start:end + 1])
+        if isinstance(v, dict):
+            return v
+    raise LlmError("AI 응답을 JSON으로 해석하지 못했습니다.")
+
+
+def chat_json(system: str, user: str, *, purpose: str, request_id: Optional[int] = None,
+              max_tokens: int = 2000, temperature: float = 0.3) -> dict[str, Any]:
+    last: Exception | None = None
+    for attempt in range(2):
+        txt = chat(system + "\n\n반드시 JSON 객체 하나만 출력하세요. 설명이나 코드블록 없이.",
+                   user, purpose=purpose, request_id=request_id, max_tokens=max_tokens,
+                   temperature=temperature if attempt == 0 else 0.1, json_mode=True)
+        try:
+            return parse_json(txt)
+        except (LlmError, json.JSONDecodeError) as e:
+            last = e
+    raise LlmError(f"JSON 응답 실패: {last}")

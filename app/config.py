@@ -1,0 +1,127 @@
+"""환경변수 기반 설정.
+
+AX 플레이그라운드가 자동으로 주입하는 값:
+  PORT, DATABASE_URL, OPENAI_BASE_URL, OPENAI_API_KEY
+프로젝트 설정에서 직접 넣어야 하는 값은 .env.example 참고.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    v = os.getenv(name)
+    if v is None or v == "":
+        return default
+    return v.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def _list(name: str) -> list[str]:
+    raw = os.getenv(name, "") or ""
+    return [x.strip().lower() for x in raw.replace(";", ",").split(",") if x.strip()]
+
+
+@dataclass
+class Settings:
+    # --- 서비스 ---
+    service_name: str = field(default_factory=lambda: os.getenv("SERVICE_NAME", "메일로AX"))
+    service_address: str = field(default_factory=lambda: os.getenv("SERVICE_ADDRESS", "").strip().lower())
+    port: int = field(default_factory=lambda: _int("PORT", 8000))
+    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./axmail.db"))
+    timezone: str = field(default_factory=lambda: os.getenv("TZ_NAME", "Asia/Seoul"))
+
+    # --- 메일 전송 방식: gmail | local(시뮬레이터 전용) ---
+    mail_transport: str = field(default_factory=lambda: os.getenv("MAIL_TRANSPORT", "local").strip().lower())
+    gmail_client_id: str = field(default_factory=lambda: os.getenv("GMAIL_CLIENT_ID", ""))
+    gmail_client_secret: str = field(default_factory=lambda: os.getenv("GMAIL_CLIENT_SECRET", ""))
+    gmail_refresh_token: str = field(default_factory=lambda: os.getenv("GMAIL_REFRESH_TOKEN", ""))
+    gmail_query: str = field(default_factory=lambda: os.getenv("GMAIL_QUERY", "in:inbox newer_than:3d"))
+    gmail_processed_label: str = field(default_factory=lambda: os.getenv("GMAIL_PROCESSED_LABEL", "AXMAIL-processed"))
+
+    # --- 워커 ---
+    worker_enabled: bool = field(default_factory=lambda: _bool("WORKER_ENABLED", True))
+    poll_interval_sec: int = field(default_factory=lambda: _int("POLL_INTERVAL_SEC", 60))
+    max_messages_per_poll: int = field(default_factory=lambda: _int("MAX_MESSAGES_PER_POLL", 10))
+    max_retries: int = field(default_factory=lambda: _int("MAX_RETRIES", 3))
+
+    # --- 접근 통제 ---
+    allowed_senders: list[str] = field(default_factory=lambda: _list("ALLOWED_SENDERS"))
+    allowed_domains: list[str] = field(default_factory=lambda: _list("ALLOWED_DOMAINS"))
+    admin_emails: list[str] = field(default_factory=lambda: _list("ADMIN_EMAILS"))
+    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
+    admin_dev_mode: bool = field(default_factory=lambda: _bool("ADMIN_DEV_MODE", False))
+
+    # --- 첨부파일 ---
+    max_attachment_mb: float = field(default_factory=lambda: _float("MAX_ATTACHMENT_MB", 10))
+    max_total_attachment_mb: float = field(default_factory=lambda: _float("MAX_TOTAL_ATTACHMENT_MB", 20))
+
+    # --- 텍스트 AI (AX 플레이그라운드 제공, 교내 H100) ---
+    openai_base_url: str = field(default_factory=lambda: os.getenv("OPENAI_BASE_URL", ""))
+    openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
+    llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "ax-local"))
+    llm_timeout_sec: float = field(default_factory=lambda: _float("LLM_TIMEOUT_SEC", 180))
+    llm_max_input_chars: int = field(default_factory=lambda: _int("LLM_MAX_INPUT_CHARS", 12000))
+
+    # --- 영상 AI (ChatGPT/OpenAI Sora, 별도 키) ---
+    video_enabled: bool = field(default_factory=lambda: _bool("VIDEO_ENABLED", True))
+    video_api_key: str = field(default_factory=lambda: os.getenv("VIDEO_OPENAI_API_KEY", ""))
+    video_base_url: str = field(default_factory=lambda: os.getenv("VIDEO_OPENAI_BASE_URL", ""))
+    video_model: str = field(default_factory=lambda: os.getenv("VIDEO_MODEL", "sora-2"))
+    video_seconds: str = field(default_factory=lambda: os.getenv("VIDEO_SECONDS", "8"))
+    video_size: str = field(default_factory=lambda: os.getenv("VIDEO_SIZE", "720x1280"))
+    video_daily_limit: int = field(default_factory=lambda: _int("VIDEO_DAILY_LIMIT", 5))
+    video_cost_per_sec_usd: float = field(default_factory=lambda: _float("VIDEO_COST_PER_SEC_USD", 0.10))
+    video_max_attach_mb: float = field(default_factory=lambda: _float("VIDEO_MAX_ATTACH_MB", 20))
+
+    # --- 카드뉴스 ---
+    card_font_path: str = field(default_factory=lambda: os.getenv("CARD_FONT_PATH", ""))
+
+    # --- 공개 URL (결과물 다운로드 링크 등) ---
+    public_base_url: str = field(default_factory=lambda: os.getenv("PUBLIC_BASE_URL", "").rstrip("/"))
+
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.openai_api_key)
+
+    @property
+    def video_configured(self) -> bool:
+        return self.video_enabled and bool(self.video_api_key)
+
+    @property
+    def gmail_configured(self) -> bool:
+        return bool(self.gmail_client_id and self.gmail_client_secret and self.gmail_refresh_token)
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        url = self.database_url
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"):]
+        if url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        return url
+
+
+settings = Settings()
+
+
+def reload_settings() -> Settings:
+    """테스트용: 환경변수를 다시 읽는다."""
+    global settings
+    new = Settings()
+    settings.__dict__.update(new.__dict__)
+    return settings

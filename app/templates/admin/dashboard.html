@@ -1,0 +1,113 @@
+{% extends "admin/base.html" %}
+{% block title %}대시보드{% endblock %}
+{% block body %}
+{% set k = d.kpi %}
+<div class="head">
+  <div>
+    <h1>대시보드</h1>
+    <div class="sub">최근 {{ d.days }}일 기준 · 메일 요청 처리 현황</div>
+  </div>
+  <div class="head-actions">
+    {% if worker and worker.at %}
+      <span class="pill"><span class="dot {{ 'err' if worker.errors }}"></span>마지막 확인 {{ worker.at|iso_kst }} · {{ worker.fetched }}건{% if worker.errors %} · 오류 {{ worker.errors|length }}{% endif %}</span>
+    {% else %}
+      <span class="pill"><span class="dot off"></span>워커 기록 없음</span>
+    {% endif %}
+    <form method="post" action="/admin/worker/tick"><button class="btn primary" type="submit">지금 메일 확인</button></form>
+  </div>
+</div>
+
+<div class="grid kpis">
+  <div class="card kpi"><div class="label">전체 요청</div><div class="value">{{ k.total|num }}</div><div class="hint">누적</div></div>
+  <div class="card kpi"><div class="label">오늘 접수</div><div class="value">{{ k.today|num }}</div><div class="hint">현지 시각 기준</div></div>
+  <div class="card kpi"><div class="label">진행 중</div><div class="value">{{ k.open|num }}</div><div class="hint">승인대기 {{ k.awaiting }}건{% if k.video_active %} · 영상 {{ k.video_active }}건{% endif %}</div></div>
+  <div class="card kpi ok"><div class="label">완료</div><div class="value">{{ k.completed|num }}</div><div class="hint">승인·회신 완료</div></div>
+  <div class="card kpi warn"><div class="label">차단</div><div class="value">{{ k.blocked|num }}</div><div class="hint">권한·개인정보·보안</div></div>
+  <div class="card kpi err"><div class="label">오류</div><div class="value">{{ k.failed|num }}</div><div class="hint">재시도 대기 포함</div></div>
+</div>
+
+<div class="grid kpis secondary">
+  <div class="card kpi"><div class="label">평균 처리시간</div><div class="value">{{ k.avg_proc_s if k.avg_proc_s is not none else '–' }}<small>초</small></div><div class="hint">완료 요청 기준</div></div>
+  <div class="card kpi"><div class="label">평균 첫 회신</div><div class="value">{{ k.avg_first_reply_s if k.avg_first_reply_s is not none else '–' }}<small>초</small></div><div class="hint">수신→첫 회신</div></div>
+  <div class="card kpi"><div class="label">시안 승인율</div><div class="value">{{ k.approval_rate if k.approval_rate is not none else '–' }}<small>%</small></div><div class="hint">홍보물 기준</div></div>
+  <div class="card kpi"><div class="label">평균 시안 수</div><div class="value">{{ k.avg_versions if k.avg_versions is not none else '–' }}</div><div class="hint">수정 반복 정도</div></div>
+  <div class="card kpi"><div class="label">AI 토큰</div><div class="value">{{ k.tokens_period|num }}</div><div class="hint">오늘 {{ k.tokens_today|num }}</div></div>
+  <div class="card kpi"><div class="label">완료 1건당 토큰</div><div class="value">{{ k.tok_per_req|num }}</div><div class="hint">자원 효율성</div></div>
+  <div class="card kpi"><div class="label">영상 비용(추정)</div><div class="value">${{ '%.2f'|format(k.cost_usd) }}</div><div class="hint">{{ k.video_seconds }}초 생성</div></div>
+</div>
+
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h2>일별 요청 추이</h2>
+      <div class="legend">{% for g in d.groups %}<span><i class="c-{{ g }}"></i>{{ g }}</span>{% endfor %}</div>
+    </div>
+    <div class="card-b">
+      <div class="bars" role="img" aria-label="최근 {{ d.days }}일 일별 요청 수">
+        {% for day in d.daily %}
+        <div class="bar-col" title="{{ day.day }} · {% for g, n in day.groups.items() %}{{ g }} {{ n }} {% endfor %}">
+          <div class="bar-n">{{ day.total if day.total else '' }}</div>
+          <div class="bar-stack">
+            {% for g in d.groups %}{% set n = day.groups.get(g, 0) %}{% if n %}<span class="c-{{ g }}" style="height: {{ (n / d.max_day * 140)|round(1) }}px"></span>{% endif %}{% endfor %}
+          </div>
+          <div class="bar-x">{{ day.day }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>업무 유형</h2><span class="muted">{{ d.days }}일</span></div>
+    <div class="card-b">
+      {% set mx = (d.by_type|map(attribute=1)|max) if d.by_type else 1 %}
+      {% for label, n in d.by_type %}
+      <div class="hbar"><span>{{ label }}</span><div class="track"><div class="fill" style="width: {{ (n / mx * 100)|round }}%"></div></div><span class="n">{{ n }}</span></div>
+      {% else %}<div class="muted">아직 요청이 없습니다. 메일 시뮬레이터로 테스트해 보세요.</div>{% endfor %}
+      <div style="margin-top:16px" class="small muted">상태별 누적</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        {% for label, n, st in d.by_status %}<a class="badge st-{{ st }}" href="/admin/requests?status={{ st }}">{{ label }} {{ n }}</a>{% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="grid three">
+  <section class="card">
+    <div class="card-h"><h2>AI 호출 (목적별)</h2><a class="small" href="/admin/usage">자세히</a></div>
+    <div class="card-b flush tbl-wrap">
+      <table>
+        <tr><th>목적</th><th class="num">호출</th><th class="num">토큰</th><th class="num">평균 ms</th></tr>
+        {% for p in d.by_purpose %}
+        <tr><td>{{ p.purpose }}</td><td class="num">{{ p.calls }}</td><td class="num">{{ p.tokens|num }}</td><td class="num">{{ p.latency|num }}</td></tr>
+        {% else %}<tr><td colspan="4" class="muted">기록 없음</td></tr>{% endfor %}
+      </table>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>주요 요청자</h2><span class="muted">{{ d.days }}일</span></div>
+    <div class="card-b">
+      {% set mx2 = (d.top_senders|map(attribute=1)|max) if d.top_senders else 1 %}
+      {% for who, n in d.top_senders %}
+      <div class="hbar" style="grid-template-columns: 1fr 70px 30px"><span class="ellipsis" title="{{ who }}">{{ who }}</span><div class="track"><div class="fill" style="width: {{ (n / mx2 * 100)|round }}%"></div></div><span class="n">{{ n }}</span></div>
+      {% else %}<div class="muted">기록 없음</div>{% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>최근 경고·오류</h2></div>
+    <div class="card-b">
+      <ul class="timeline">
+        {% for e in d.recent_issues %}
+        <li><span class="small muted">{{ e.created_at|kst('%m-%d %H:%M') }}</span>
+          <span><b class="lv-{{ e.level }}">{{ e.code }}</b> {% if e.request_id %}<a href="/admin/requests/{{ e.request_id }}">#{{ e.request_id }}</a>{% endif %}<br><span class="small">{{ e.message[:120] }}</span></span></li>
+        {% else %}<li><span></span><span class="muted">문제 없음</span></li>{% endfor %}
+      </ul>
+    </div>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-h"><h2>최근 요청</h2><a class="small" href="/admin/requests">전체 보기</a></div>
+  <div class="card-b flush tbl-wrap">
+    {% include "admin/_request_rows.html" %}
+  </div>
+</section>
+{% endblock %}

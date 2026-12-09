@@ -1,0 +1,30 @@
+{% extends "admin/base.html" %}
+{% block title %}요청 목록{% endblock %}
+{% block body %}
+<div class="head">
+  <div><h1>요청 목록</h1><div class="sub">총 {{ total|num }}건</div></div>
+</div>
+<form class="filters" method="get">
+  <select name="status">
+    <option value="">모든 상태</option>
+    {% for st, label in RS.LABELS.items() %}<option value="{{ st }}" {{ 'selected' if f_status == st }}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="type">
+    <option value="">모든 유형</option>
+    {% for t, label in TaskType.LABELS.items() %}<option value="{{ t }}" {{ 'selected' if f_type == t }}>{{ label }}</option>{% endfor %}
+  </select>
+  <input type="text" name="q" value="{{ q }}" placeholder="제목·요청자·접수번호 검색">
+  <button class="btn" type="submit">검색</button>
+  {% if f_status or f_type or q %}<a class="btn" href="/admin/requests">초기화</a>{% endif %}
+</form>
+<section class="card">
+  <div class="card-b flush tbl-wrap">{% include "admin/_request_rows.html" %}</div>
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn sm" href="?status={{ f_status }}&type={{ f_type }}&q={{ q|urlencode }}&page={{ page - 1 }}">이전</a>{% endif %}
+    <span class="pill">{{ page }} / {{ pages }}</span>
+    {% if page < pages %}<a class="btn sm" href="?status={{ f_status }}&type={{ f_type }}&q={{ q|urlencode }}&page={{ page + 1 }}">다음</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

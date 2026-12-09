@@ -1,0 +1,154 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ req.ticket }}{% endblock %}
+{% block body %}
+<div class="head">
+  <div>
+    <div class="small muted"><a href="/admin/requests">요청 목록</a> / {{ req.ticket }}</div>
+    <h1 style="margin-top:4px">{{ req.subject or '(제목 없음)' }}</h1>
+    <div class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <span class="badge st-{{ req.status }}">{{ req.status_label }}</span>
+      <span class="tag">{{ req.task_label }}</span>
+      <span class="mono small">{{ req.ticket }}</span>
+      {% if req.transport == 'local' %}<a class="tag" href="/admin/simulator?thread={{ req.thread_id }}">시뮬레이터 대화 보기</a>{% endif %}
+    </div>
+  </div>
+  <div class="head-actions">
+    {% if req.status in [RS.FAILED, RS.RECEIVED, RS.PROCESSING] %}
+    <form method="post" action="/admin/requests/{{ req.id }}/retry"><button class="btn primary">재처리</button></form>
+    {% endif %}
+    {% if req.status == RS.AWAITING_APPROVAL %}
+    <form method="post" action="/admin/requests/{{ req.id }}/approve" onsubmit="return confirm('관리자 권한으로 최신 시안을 승인할까요? 요청자에게 확정 메일이 발송됩니다.')"><button class="btn">관리자 승인</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if req.error %}<div class="notice"><b>오류</b> · {{ req.error }}</div>{% endif %}
+{% if req.block_reason %}<div class="notice"><b>차단 사유</b> · {{ req.block_reason }}</div>{% endif %}
+
+<div class="grid two">
+  <div class="grid" style="align-content:start">
+    {% for o in outputs %}
+    <section class="card">
+      <div class="card-h">
+        <h2>시안 v{{ o.version }} {% if o.approved %}<span class="badge st-completed">승인 · {{ o.approved_by }}</span>{% endif %}</h2>
+        <span class="muted small">{{ o.created_at|kst }}{% if o.feedback %} · 수정요청 반영{% endif %}</span>
+      </div>
+      <div class="card-b">
+        {% if o.feedback %}<div class="small muted" style="margin-bottom:8px">수정 요청: “{{ o.feedback[:300] }}”</div>{% endif %}
+        <div class="pre">{{ o.text }}</div>
+        {% set my = arts|selectattr('output_id', 'equalto', o.id)|list %}
+        {% if my %}
+        <div class="thumbs" style="margin-top:12px">
+          {% for a in my %}
+            {% if a.kind == 'card' %}<a href="/admin/artifacts/{{ a.id }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ a.id }}?inline=1" alt="{{ a.filename }}" loading="lazy"></a>
+            {% elif a.kind == 'video' %}<video src="/admin/artifacts/{{ a.id }}?inline=1" controls style="max-width:260px;border-radius:8px"></video>
+            {% else %}<a class="btn sm" href="/admin/artifacts/{{ a.id }}">{{ a.filename }} ({{ (a.size/1024)|round(1) }}KB)</a>{% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% else %}
+    <section class="card"><div class="card-b muted">아직 생성된 시안이 없습니다.</div></section>
+    {% endfor %}
+
+    <section class="card">
+      <div class="card-h"><h2>요청 본문</h2><span class="muted small">개인정보 가림 처리 후 저장</span></div>
+      <div class="card-b">
+        <div class="pre">{{ req.body_masked or '(저장되지 않음)' }}</div>
+        {% if req.source_text %}
+        <details style="margin-top:10px"><summary class="small">첨부에서 추출한 텍스트 ({{ req.source_text|length|num }}자)</summary><div class="pre" style="margin-top:8px">{{ req.source_text }}</div></details>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-h"><h2>회신 메일</h2><span class="muted small">{{ mails|length }}통</span></div>
+      <div class="card-b flush tbl-wrap">
+        <table>
+          <tr><th>시각</th><th>종류</th><th>제목</th><th class="num">첨부</th><th></th></tr>
+          {% for m in mails %}
+          <tr><td class="small">{{ m.sent_at|kst('%m-%d %H:%M:%S') }}</td><td><span class="tag">{{ m.kind }}</span></td><td class="ellipsis">{{ m.subject }}</td><td class="num">{{ m.attachment_ids|length }}</td>
+            <td><button class="btn sm" type="button" onclick="showMail({{ m.id }})">보기</button></td></tr>
+          {% else %}<tr><td colspan="5" class="muted">없음</td></tr>{% endfor %}
+        </table>
+      </div>
+      <div class="card-b" id="mailbox" hidden><iframe class="mailframe" id="mailframe" sandbox title="회신 메일 미리보기"></iframe></div>
+    </section>
+  </div>
+
+  <div class="grid" style="align-content:start">
+    <section class="card">
+      <div class="card-h"><h2>요청 정보</h2></div>
+      <div class="card-b">
+        <dl class="kv">
+          <dt>요청자</dt><dd>{{ req.sender_name }} &lt;{{ req.sender_email }}&gt;</dd>
+          <dt>접수</dt><dd>{{ req.created_at|kst('%Y-%m-%d %H:%M:%S') }}</dd>
+          <dt>첫 회신</dt><dd>{{ req.first_reply_at|kst('%Y-%m-%d %H:%M:%S') }}</dd>
+          <dt>완료</dt><dd>{{ req.completed_at|kst('%Y-%m-%d %H:%M:%S') }}</dd>
+          <dt>처리시간</dt><dd>{{ '%.1f'|format(req.processing_ms / 1000) }}초</dd>
+          <dt>AI 사용</dt><dd>{{ usage[0] }}회 · {{ usage[1]|num }} 토큰{% if usage[2] %} · ${{ '%.2f'|format(usage[2]) }}{% endif %}</dd>
+          <dt>개인정보</dt><dd>{{ req.pii_types|join(', ') if req.pii_types else '없음' }}</dd>
+          <dt>첨부</dt><dd>{{ req.attachment_names|join(', ') if req.attachment_names else '없음' }}
+            {% for fn, why in (req.fields.get('attachment_notes') or []) %}<div class="small lv-warn">{{ fn }} — {{ why }}</div>{% endfor %}</dd>
+          <dt>재시도</dt><dd>{{ req.retry_count }}</dd>
+          <dt>전송</dt><dd>{{ req.transport }} · <span class="mono small">{{ req.thread_id }}</span></dd>
+        </dl>
+      </div>
+    </section>
+
+    {% set c = req.fields.get('classified') %}
+    {% if c %}
+    <section class="card">
+      <div class="card-h"><h2>분류·추출 결과</h2></div>
+      <div class="card-b">
+        <dl class="kv">
+          {% for key, label in [('title','제목'),('purpose','목적'),('event_date','일시'),('location','장소'),('target','대상'),('organizer','주최'),('contact','문의'),('tone','어조')] %}
+            {% if c.get(key) %}<dt>{{ label }}</dt><dd>{{ c[key] }}</dd>{% endif %}
+          {% endfor %}
+          {% if c.get('channels') %}<dt>채널</dt><dd>{{ c.channels|join(', ') }}</dd>{% endif %}
+          {% if c.get('key_points') %}<dt>핵심</dt><dd>{% for p in c.key_points %}· {{ p }}<br>{% endfor %}</dd>{% endif %}
+          {% if c.get('missing') %}<dt>누락</dt><dd class="lv-warn">{{ c.missing|join(', ') }}</dd>{% endif %}
+        </dl>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if jobs %}
+    <section class="card">
+      <div class="card-h"><h2>영상 작업</h2></div>
+      <div class="card-b">
+        {% for j in jobs %}
+        <dl class="kv" style="margin-bottom:10px">
+          <dt>상태</dt><dd>{{ j.status }} ({{ j.progress }}%)</dd>
+          <dt>모델</dt><dd>{{ j.model }} · {{ j.seconds }}초 · {{ j.size }}</dd>
+          <dt>작업 ID</dt><dd class="mono small">{{ j.provider_job_id or '-' }}</dd>
+          {% if j.error %}<dt>오류</dt><dd class="lv-error">{{ j.error }}</dd>{% endif %}
+          <dt>프롬프트</dt><dd class="small">{{ j.prompt }}</dd>
+        </dl>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <div class="card-h"><h2>처리 이력</h2><span class="muted small">감사 기록</span></div>
+      <div class="card-b">
+        <ul class="timeline">
+          {% for e in events %}
+          <li><span class="small muted">{{ e.created_at|kst('%m-%d %H:%M:%S') }}</span><span><b class="lv-{{ e.level }}">{{ e.code }}</b> <span class="small">{{ e.message[:300] }}</span></span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+function showMail(id) {
+  fetch('/admin/outbox/' + id).then(function (r) { return r.text(); }).then(function (html) {
+    document.getElementById('mailbox').hidden = false;
+    document.getElementById('mailframe').srcdoc = html;
+  });
+}
+</script>
+{% endblock %}

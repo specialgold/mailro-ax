@@ -1,0 +1,52 @@
+{% extends "admin/base.html" %}
+{% block title %}AI 사용량{% endblock %}
+{% block body %}
+{% set k = d.kpi %}
+<div class="head">
+  <div><h1>AI 사용량</h1><div class="sub">최근 30일 · 텍스트 AI({{ settings.llm_model }})와 영상 AI({{ settings.video_model }}) 호출 기록</div></div>
+</div>
+<div class="grid kpis">
+  <div class="card kpi"><div class="label">총 호출</div><div class="value">{{ k.llm_calls|num }}</div><div class="hint">실패 {{ k.llm_fail }}</div></div>
+  <div class="card kpi"><div class="label">입력 토큰</div><div class="value">{{ k.prompt_tokens|num }}</div></div>
+  <div class="card kpi"><div class="label">출력 토큰</div><div class="value">{{ k.completion_tokens|num }}</div></div>
+  <div class="card kpi"><div class="label">평균 응답</div><div class="value">{{ k.avg_latency_ms|num }}<small>ms</small></div></div>
+  <div class="card kpi"><div class="label">완료 1건당 토큰</div><div class="value">{{ k.tok_per_req|num }}</div></div>
+  <div class="card kpi"><div class="label">영상 비용(추정)</div><div class="value">${{ '%.2f'|format(k.cost_usd) }}</div><div class="hint">{{ k.video_seconds }}초 · 초당 ${{ settings.video_cost_per_sec_usd }}</div></div>
+</div>
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h2>일별</h2></div>
+    <div class="card-b flush tbl-wrap">
+      <table>
+        <tr><th>날짜</th><th class="num">호출</th><th class="num">토큰</th><th class="num">영상</th><th class="num">비용($)</th></tr>
+        {% for r in daily %}<tr><td>{{ r.day }}</td><td class="num">{{ r.calls }}</td><td class="num">{{ r.tokens|num }}</td><td class="num">{{ r.video }}</td><td class="num">{{ '%.2f'|format(r.cost) }}</td></tr>
+        {% else %}<tr><td colspan="5" class="muted">기록 없음</td></tr>{% endfor %}
+      </table>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>목적별</h2></div>
+    <div class="card-b flush tbl-wrap">
+      <table>
+        <tr><th>목적</th><th class="num">호출</th><th class="num">토큰</th><th class="num">평균 ms</th><th class="num">비용($)</th></tr>
+        {% for p in d.by_purpose %}<tr><td>{{ p.purpose }}</td><td class="num">{{ p.calls }}</td><td class="num">{{ p.tokens|num }}</td><td class="num">{{ p.latency|num }}</td><td class="num">{{ '%.2f'|format(p.cost) }}</td></tr>
+        {% else %}<tr><td colspan="5" class="muted">기록 없음</td></tr>{% endfor %}
+      </table>
+    </div>
+  </section>
+</div>
+<section class="card">
+  <div class="card-h"><h2>최근 호출 50건</h2></div>
+  <div class="card-b flush tbl-wrap">
+    <table>
+      <tr><th>시각</th><th>요청</th><th>제공자</th><th>모델</th><th>목적</th><th class="num">입력</th><th class="num">출력</th><th class="num">ms</th><th>결과</th></tr>
+      {% for u in recent %}
+      <tr><td class="small">{{ u.created_at|kst('%m-%d %H:%M:%S') }}</td><td>{% if u.request_id %}<a href="/admin/requests/{{ u.request_id }}">#{{ u.request_id }}</a>{% endif %}</td>
+        <td>{{ u.provider }}</td><td class="small">{{ u.model }}</td><td>{{ u.purpose }}</td>
+        <td class="num">{{ u.prompt_tokens|num }}</td><td class="num">{{ u.completion_tokens|num }}</td><td class="num">{{ u.latency_ms|num }}</td>
+        <td>{% if u.success %}<span class="badge st-completed">성공</span>{% else %}<span class="badge st-failed">실패</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="9" class="muted">기록 없음</td></tr>{% endfor %}
+    </table>
+  </div>
+</section>
+{% endblock %}

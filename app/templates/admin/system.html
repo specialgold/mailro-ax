@@ -1,0 +1,46 @@
+{% extends "admin/base.html" %}
+{% block title %}시스템{% endblock %}
+{% block body %}
+{% macro state(ok, on='정상', off='미설정') %}{% if ok %}<span class="badge st-completed">{{ on }}</span>{% else %}<span class="badge st-failed">{{ off }}</span>{% endif %}{% endmacro %}
+<div class="head">
+  <div><h1>시스템</h1><div class="sub">연동 상태와 운영 설정 (값 변경은 AX 플레이그라운드 프로젝트 환경변수에서)</div></div>
+  <form method="post" action="/admin/worker/tick"><button class="btn primary">지금 메일 확인</button></form>
+</div>
+<div class="grid two">
+  <section class="card">
+    <div class="card-h"><h2>연동 상태</h2></div>
+    <div class="card-b">
+      <dl class="kv">
+        <dt>메일 전송</dt><dd>{{ settings.mail_transport }} {% if settings.mail_transport == 'local' %}<span class="small muted">(시뮬레이터만 동작 · MAIL_TRANSPORT=gmail로 전환)</span>{% endif %}</dd>
+        <dt>Gmail OAuth</dt><dd>{{ state(settings.gmail_configured) }}
+          {% if gmail %}{% if gmail.ok %} <span class="small">연결됨 · {{ gmail.address }}</span>{% else %}<div class="small lv-error">{{ gmail.error }}</div>{% endif %}{% endif %}</dd>
+        <dt>폴링 대상</dt><dd>{{ transports|join(', ') }} · {{ settings.poll_interval_sec }}초 간격 · 1회 최대 {{ settings.max_messages_per_poll }}건</dd>
+        <dt>Gmail 검색</dt><dd class="mono small">{{ settings.gmail_query }} -label:{{ settings.gmail_processed_label }}</dd>
+        <dt>텍스트 AI</dt><dd>{{ state(settings.llm_configured) }} <span class="small">{{ settings.llm_model }} · {{ settings.openai_base_url or '기본 URL' }}</span></dd>
+        <dt>영상 AI</dt><dd>{{ state(settings.video_configured, off='비활성') }} <span class="small">{{ settings.video_model }} · {{ settings.video_seconds }}초 · {{ settings.video_size }} · 일 {{ settings.video_daily_limit }}건</span></dd>
+        <dt>DB</dt><dd class="small">{{ settings.sqlalchemy_url.split('://')[0] }}</dd>
+        <dt>공개 URL</dt><dd class="small">{{ settings.public_base_url or '미설정 (영상 링크에 필요)' }}</dd>
+      </dl>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-h"><h2>접근 통제</h2></div>
+    <div class="card-b">
+      <dl class="kv">
+        <dt>수신 주소</dt><dd>{{ settings.service_address or '미설정' }}</dd>
+        <dt>허용 발신자</dt><dd>{{ settings.allowed_senders|join(', ') or '-' }}</dd>
+        <dt>허용 도메인</dt><dd>{{ settings.allowed_domains|join(', ') or '-' }}</dd>
+        <dt>관리자</dt><dd>{{ settings.admin_emails|join(', ') or '미설정' }}</dd>
+        <dt>첨부 제한</dt><dd>파일당 {{ settings.max_attachment_mb }}MB · 합계 {{ settings.max_total_attachment_mb }}MB</dd>
+      </dl>
+      {% if not settings.allowed_senders and not settings.allowed_domains %}
+      <div class="notice" style="margin-top:12px">허용 발신자/도메인이 비어 있어 <b>누구나</b> 요청할 수 있습니다. ALLOWED_DOMAINS(예: dongseo.ac.kr,g.dongseo.ac.kr)를 설정하세요.</div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+<section class="card">
+  <div class="card-h"><h2>마지막 워커 실행</h2></div>
+  <div class="card-b"><div class="pre">{{ worker|tojson(indent=2) if worker else '기록 없음' }}</div></div>
+</section>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% set rows = rows if rows is defined else d.recent %}
+<table>
+  <tr><th>접수번호</th><th>상태</th><th>유형</th><th>제목</th><th>요청자</th><th class="num">시안</th><th>접수</th><th class="num">처리(초)</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td class="mono"><a href="/admin/requests/{{ r.id }}">{{ r.ticket }}</a>{% if r.transport == 'local' %} <span class="tag" title="시뮬레이터">SIM</span>{% endif %}</td>
+    <td><span class="badge st-{{ r.status }}">{{ r.status_label }}</span></td>
+    <td>{{ r.task_label }}</td>
+    <td class="ellipsis" title="{{ r.subject }}">{{ r.subject }}</td>
+    <td class="ellipsis" style="max-width:200px" title="{{ r.sender_email }}">{{ r.sender_email }}</td>
+    <td class="num">{{ r.version or '' }}</td>
+    <td class="small">{{ r.created_at|kst('%m-%d %H:%M') }}</td>
+    <td class="num">{{ '%.1f'|format(r.processing_ms / 1000) if r.processing_ms else '' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">요청이 없습니다.</td></tr>
+  {% endfor %}
+</table>

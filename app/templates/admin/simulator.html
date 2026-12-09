@@ -1,0 +1,89 @@
+{% extends "admin/base.html" %}
+{% block title %}메일 시뮬레이터{% endblock %}
+{% block body %}
+<div class="head">
+  <div><h1>메일 시뮬레이터</h1><div class="sub">실제 Gmail 없이 가상 메일로 전체 처리 흐름을 시연·검증합니다. 결과는 통계에 함께 집계됩니다(유형 SIM).</div></div>
+</div>
+{% if not settings.llm_configured %}<div class="notice">AI 설정(OPENAI_API_KEY)이 없어 분류·생성 단계에서 오류가 납니다. AX 플레이그라운드에 배포하면 자동으로 설정됩니다.</div>{% endif %}
+
+<div class="grid two">
+  <div class="grid" style="align-content:start">
+    {% if thread %}
+    <section class="card">
+      <div class="card-h"><h2>대화</h2>
+        {% if req %}<a class="small" href="/admin/requests/{{ req.id }}">{{ req.ticket }} · <span class="badge st-{{ req.status }}">{{ req.status_label }}</span></a>{% endif %}
+      </div>
+      <div class="card-b">
+        <div class="convo">
+          {% for m in convo %}
+          <div class="msg {{ m.dir }}">
+            <div class="meta"><span><b>{{ '요청자' if m.dir == 'in' else settings.service_name }}</b> · {{ m.who }}</span><span>{{ m.at|kst('%m-%d %H:%M:%S') }}{% if m.dir == 'out' %} · {{ m.kind }}{% endif %}</span></div>
+            <div style="font-weight:700;margin-bottom:6px">{{ m.subject }}</div>
+            {% if m.dir == 'in' %}
+              <div class="pre" style="max-height:200px">{{ m.body }}</div>
+              {% if m.atts %}<div class="small muted" style="margin-top:6px">첨부: {{ m.atts|join(', ') }}</div>{% endif %}
+            {% else %}
+              <iframe class="mailframe" style="height:420px" sandbox src="/admin/outbox/{{ m.id }}" title="회신"></iframe>
+              {% if m.atts %}<div class="thumbs" style="margin-top:8px">{% for aid, fn, mime in m.atts %}{% if mime.startswith('image/') %}<a href="/admin/artifacts/{{ aid }}?inline=1" target="_blank"><img src="/admin/artifacts/{{ aid }}?inline=1" alt="{{ fn }}" loading="lazy"></a>{% else %}<a class="btn sm" href="/admin/artifacts/{{ aid }}">{{ fn }}</a>{% endif %}{% endfor %}</div>{% endif %}
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <div class="card-h"><h2>{{ '이 대화에 회신' if thread else '새 요청 메일 보내기' }}</h2>
+        {% if thread %}<a class="small" href="/admin/simulator">새 메일 작성</a>{% endif %}</div>
+      <div class="card-b">
+        {% if not thread %}
+        <div class="chips" style="margin-bottom:6px">
+          {% for s in samples %}<button class="chip" type="button" data-subject="{{ s.subject }}" data-body="{{ s.body }}" onclick="fillSample(this)">{{ s.label }}</button>{% endfor %}
+        </div>
+        {% else %}
+        <div class="chips" style="margin-bottom:6px">
+          <button class="chip" type="button" onclick="setBody('승인합니다.')">승인</button>
+          <button class="chip" type="button" onclick="setBody('수정: 문구를 더 짧고 경쾌하게 바꿔 주세요.')">수정 요청</button>
+          <button class="chip" type="button" onclick="setBody('일시는 12월 18일(목) 15시, 장소는 공학관 세미나실입니다. 대상은 전 학년 재학생입니다.')">보완 정보</button>
+          <button class="chip" type="button" onclick="setBody('그대로 진행해 주세요.')">그대로 진행</button>
+        </div>
+        {% endif %}
+        <form method="post" action="/admin/simulator/send" enctype="multipart/form-data">
+          <input type="hidden" name="thread" value="{{ thread }}">
+          <label class="f" for="sender">보내는 사람</label>
+          <input class="full" type="text" id="sender" name="sender" value="{{ (last_in.sender if last_in else default_sender) }}" required>
+          <label class="f" for="subject">제목</label>
+          <input class="full" type="text" id="subject" name="subject" value="{{ ('Re: ' ~ last_in.subject.replace('Re: ', '')) if last_in else '' }}">
+          <label class="f" for="body">본문</label>
+          <textarea id="body" name="body" required></textarea>
+          <label class="f" for="files">첨부파일</label>
+          <input type="file" id="files" name="files" multiple>
+          <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
+            <button class="btn primary" type="submit">보내고 즉시 처리</button>
+            <span class="small muted">AI 처리에 수십 초가 걸릴 수 있습니다.</span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="align-self:start">
+    <div class="card-h"><h2>최근 대화</h2></div>
+    <div class="card-b flush tbl-wrap">
+      <table>
+        {% for tid, subj, last_id, n in threads %}
+        <tr><td class="ellipsis" style="max-width:260px"><a href="/admin/simulator?thread={{ tid }}">{{ subj }}</a></td><td class="num small muted">{{ n }}통</td></tr>
+        {% else %}<tr><td class="muted">아직 없습니다. 왼쪽 예시를 눌러 시작해 보세요.</td></tr>{% endfor %}
+      </table>
+    </div>
+  </section>
+</div>
+<script>
+function fillSample(el) {
+  document.getElementById('subject').value = el.dataset.subject;
+  document.getElementById('body').value = el.dataset.body;
+}
+function setBody(t) { document.getElementById('body').value = t; }
+</script>
+{% endblock %}
