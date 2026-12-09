@@ -7,7 +7,33 @@ AX 플레이그라운드가 자동으로 주입하는 값:
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
+
+
+def _load_dotenv() -> None:
+    """로컬 개발용: .env(또는 ENV_FILE) 값을 읽는다. 이미 설정된 환경변수는 덮어쓰지 않는다.
+    배포 환경(플랫폼 환경변수)과 테스트(pytest)에서는 영향이 없다."""
+    if "pytest" in sys.modules:
+        return
+    path = os.getenv("ENV_FILE", ".env")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            key = key.strip().removeprefix("export ").strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                val = val[1:-1]
+            if key and val:
+                os.environ.setdefault(key, val)
+
+
+_load_dotenv()
 
 
 def _bool(name: str, default: bool = False) -> bool:

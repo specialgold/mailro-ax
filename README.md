@@ -69,14 +69,16 @@ docs/GOOGLE_CLOUD_SETUP.md   Google Cloud 준비물
 
 ## 로컬 개발
 
+테스트 단계별 안내와 시연 시나리오: [docs/TESTING.md](docs/TESTING.md)
+
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest -q                       # 가짜 AI로 전체 흐름 테스트 (FFmpeg 없으면 영상 테스트는 건너뜀)
 # 영상 포함 전체 테스트는 Docker 안에서:
 docker build -t axmail . && docker run --rm -u root -v "$PWD":/src:ro axmail \
   sh -c "pip install -q pytest httpx && cp -r /src /tmp/w && cd /tmp/w && pytest -q"
-ADMIN_DEV_MODE=true OPENAI_BASE_URL=... OPENAI_API_KEY=... \
-  .venv/bin/uvicorn app.main:app --reload  # http://localhost:8000/admin
+scripts/run_local.sh                      # .env 자동 로드, http://localhost:8000/admin
 ```
 
 ## 사용 예시 (요청 메일)
