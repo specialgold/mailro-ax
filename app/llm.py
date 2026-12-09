@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -38,6 +39,17 @@ _client = None
 def set_backend(fn: Optional[Backend]) -> None:
     global _backend
     _backend = fn
+
+
+def _env_backend() -> Optional[Backend]:
+    """LLM_BACKEND=모듈:함수 로 시연·검증용 백엔드를 지정할 수 있다(운영에서는 비워 둔다)."""
+    spec = os.getenv("LLM_BACKEND", "").strip()
+    if not spec or ":" not in spec:
+        return None
+    import importlib
+
+    mod, _, attr = spec.partition(":")
+    return getattr(importlib.import_module(mod), attr)
 
 
 def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature: float, json_mode: bool) -> LlmResult:
@@ -81,6 +93,9 @@ def clean(text: str) -> str:
 def chat(system: str, user: str, *, purpose: str, request_id: Optional[int] = None,
          max_tokens: int = 1500, temperature: float = 0.4, json_mode: bool = False) -> str:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    global _backend
+    if _backend is None:
+        _backend = _env_backend()
     backend = _backend or _openai_backend
     t0 = time.monotonic()
     ok = True

@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>메일함 · 메일로AX 시연</title>
+<link rel="stylesheet" href="/static/admin.css?v=3">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  .mb-top { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .mb-top .left { display: flex; align-items: center; gap: 10px; }
+  .mb-top .app { font-weight: 800; font-size: 16px; }
+  .mb-top .sub { font-size: 12px; color: var(--text-3); }
+  .acct { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+  .mb { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px 360px 1fr; }
+  .nav2 { padding: 14px 12px; border-right: 1px solid var(--border); background: var(--surface); }
+  .compose-btn { width: 100%; justify-content: center; padding: 11px; font-size: 14px; border-radius: 12px; }
+  .nav2 .item { display: flex; justify-content: space-between; padding: 9px 12px; border-radius: 8px; margin-top: 12px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 13.5px; }
+  .nav2 .hint { font-size: 11.5px; color: var(--text-3); margin-top: 14px; line-height: 1.6; }
+  .list { border-right: 1px solid var(--border); overflow-y: auto; background: var(--surface); }
+  .thread { padding: 13px 16px; border-bottom: 1px solid var(--border); cursor: pointer; position: relative; }
+  .thread:hover { background: var(--surface-2); }
+  .thread.on { background: var(--primary-soft); }
+  .thread .t1 { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-2); }
+  .thread .who { font-weight: 700; color: var(--text); }
+  .thread .subj { font-weight: 700; font-size: 14px; margin: 3px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread .pv { font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread.unread::before { content: ""; position: absolute; left: 5px; top: 20px; width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
+  .thread.unread .subj { color: var(--info); }
+  .thread .chips2 { display: flex; gap: 6px; margin-top: 6px; }
+  .reader { overflow-y: auto; background: var(--bg); }
+  .reader-inner { max-width: 860px; margin: 0 auto; padding: 22px 26px 40px; }
+  .reader h1 { font-size: 21px; margin: 0 0 6px; }
+  .empty { height: 100%; display: grid; place-items: center; color: var(--text-3); text-align: center; }
+  .mail { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; margin-top: 14px; overflow: hidden; }
+  .mail-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .mail-h .from { display: flex; gap: 10px; align-items: center; }
+  .mail-h .avatar.ax { background: var(--accent); color: #0f2f38; }
+  .mail-h b { font-size: 14px; }
+  .mail-b { padding: 14px 16px; }
+  .mail-b pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 14px; line-height: 1.7; }
+  .mail iframe { width: 100%; border: 0; display: block; min-height: 120px; background: #fff; }
+  .atts { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 16px 16px; align-items: flex-start; }
+  .att { width: 150px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: pointer; text-align: left; padding: 0; font: inherit; color: inherit; }
+  .att:hover { border-color: var(--primary); }
+  .att .th { height: 100px; background: var(--surface-2); display: grid; place-items: center; position: relative; overflow: hidden; color: var(--text-3); font-weight: 800; font-size: 12px; }
+  .att .th img, .att .th video { width: 100%; height: 100%; object-fit: cover; }
+  .att .th video { object-fit: contain; background: #10161c; }
+  .att .th { height: 120px; }
+  .att .play { position: absolute; width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+  .att .play::after { content: ""; border-left: 13px solid #fff; border-top: 8px solid transparent; border-bottom: 8px solid transparent; margin-left: 4px; }
+  .att .nm { padding: 7px 9px; font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .att .sz { padding: 0 9px 7px; font-size: 11px; color: var(--text-3); }
+  .att.small { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; }
+  .working { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--info-soft); color: var(--info); font-weight: 700; font-size: 13.5px; }
+  .spinner { width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .replybox { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .replybox textarea { min-height: 70px; margin-top: 8px; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(10, 18, 24, .55); display: grid; place-items: center; z-index: 20; }
+  .modal-bg[hidden] { display: none; }
+  .modal { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; background: var(--surface); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  .modal-h { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 800; }
+  .modal-b { padding: 6px 16px 16px; }
+  .row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding: 8px 0; font-size: 13.5px; }
+  .row label { color: var(--text-2); font-weight: 700; }
+  .row input { border: 0; padding: 4px 0; background: transparent; width: 100%; }
+  .row input:focus, .modal textarea:focus { outline: none; }
+  .modal textarea { border: 0; min-height: 220px; padding: 10px 0; background: transparent; }
+  .kitchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .kitchip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--text-2); }
+  .kitchip[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+  .viewer { width: auto; max-width: calc(100vw - 40px); background: #000; }
+  .viewer video, .viewer img { display: block; max-width: calc(100vw - 60px); max-height: calc(100vh - 120px); }
+  .viewer .modal-h { background: var(--surface); }
+  .toast { position: fixed; right: 22px; bottom: 22px; background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 700; opacity: 0; transform: translateY(12px); transition: .25s; z-index: 30; pointer-events: none; }
+  .toast.on { opacity: 1; transform: none; }
+  .demo-note { font-size: 11.5px; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 3px 10px; font-weight: 700; }
+  @media (max-width: 1100px) { .mb { grid-template-columns: 0 320px 1fr; } .nav2 { display: none; } }
+</style>
+</head>
+<body>
+<header class="mb-top">
+  <div class="left">
+    <div class="avatar" style="border-radius:8px">✉</div>
+    <div><div class="app">메일함</div><div class="sub">메일로AX 시연용 가상 메일 클라이언트</div></div>
+    {% if demo_ai %}<span class="demo-note">시연 모드 · AI 문구는 예시 응답</span>{% endif %}
+  </div>
+  <div class="acct"><span>{{ me }}</span><div class="avatar">{{ me[0]|upper }}</div><a class="small" href="/admin" style="margin-left:8px">관리자</a></div>
+</header>
+
+<div class="mb">
+  <aside class="nav2">
+    <button class="btn primary compose-btn" id="compose-btn" type="button">✎ 메일 쓰기</button>
+    <div class="item"><span>받은편지함</span><span id="unread-n"></span></div>
+    <div class="hint">요청 주소<br><b style="color:var(--text-2)">{{ service }}</b></div>
+  </aside>
+  <section class="list" id="list"></section>
+  <section class="reader" id="reader"><div class="empty"><div>메일을 선택하거나<br><b>메일 쓰기</b>로 요청을 보내 보세요.</div></div></section>
+</div>
+
+<div class="modal-bg" id="compose" hidden>
+  <div class="modal" role="dialog" aria-labelledby="compose-title">
+    <div class="modal-h"><span id="compose-title">새 메일</span><button class="btn sm" type="button" id="compose-close">닫기</button></div>
+    <div class="modal-b">
+      <div class="row"><label for="c-to">받는 사람</label><input id="c-to" value="{{ service }}" readonly></div>
+      <div class="row"><label for="c-subject">제목</label><input id="c-subject" autocomplete="off"></div>
+      <textarea id="c-body" aria-label="본문"></textarea>
+      <div style="border-top:1px solid var(--border);padding-top:10px">
+        <div class="small muted" style="font-weight:700">첨부 (테스트 키트)</div>
+        <div class="kitchips">{% for k in kit %}<button class="kitchip" type="button" data-kit="{{ k.name }}" aria-pressed="false">📎 {{ k.name }}</button>{% endfor %}</div>
+        <input type="file" id="c-files" multiple style="margin-top:8px">
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px;flex-wrap:wrap">
+        <select id="c-form" aria-label="양식 불러오기"><option value="">양식 불러오기…</option>{% for f in forms %}<option value="{{ loop.index0 }}">{{ f.tag }} {{ f.name }} 예시</option>{% endfor %}</select>
+        <button class="btn primary" type="button" id="c-send">보내기</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="viewer" hidden>
+  <div class="modal viewer" role="dialog" aria-label="첨부 보기">
+    <div class="modal-h"><span id="viewer-title"></span><button class="btn sm" type="button" id="viewer-close">닫기</button></div>
+    <div id="viewer-body"></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+var ME = {{ me|tojson }}, FORMS = {{ forms|tojson }};
+var state = { threads: [], sel: null, seen: null, html: {} };
+var WORKING = ['received', 'processing', 'video_processing'];
+function $(id) { return document.getElementById(id); }
+function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2600); }
+function kb(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+
+function load() {
+  return fetch('/admin/api/mailbox?user=' + encodeURIComponent(ME)).then(function (r) { return r.json(); }).then(function (d) {
+    var first = state.seen === null;
+    if (first) state.seen = {};
+    var fresh = 0;
+    d.threads.forEach(function (t) { t.messages.forEach(function (m) {
+      if (m.dir === 'in' && !(m.id in state.seen)) { if (first) state.seen[m.id] = 1; else fresh++; }
+    }); });
+    state.threads = d.threads;
+    if (fresh) toast('새 메일 ' + fresh + '통이 도착했습니다');
+    renderList();
+    if (state.sel) renderReader();
+  });
+}
+function unread(t) { return t.messages.some(function (m) { return m.dir === 'in' && !(m.id in state.seen); }); }
+function renderList() {
+  var n = state.threads.filter(unread).length;
+  $('unread-n').textContent = n ? n : '';
+  $('list').innerHTML = state.threads.map(function (t) {
+    var last = t.messages[t.messages.length - 1] || {};
+    var fromAx = last.dir === 'in';
+    var working = WORKING.indexOf(t.status) >= 0;
+    var att = t.messages.reduce(function (a, m) { return a + m.attachments.length; }, 0);
+    return '<div class="thread' + (t.thread_id === state.sel ? ' on' : '') + (unread(t) ? ' unread' : '') + '" data-thread="' + t.thread_id + '">' +
+      '<div class="t1"><span class="who">' + (fromAx ? '메일로AX' : '나') + ' (' + t.messages.length + ')</span><span>' + esc(t.last_label) + '</span></div>' +
+      '<div class="subj">' + esc(last.subject || t.subject) + '</div>' +
+      '<div class="pv">' + esc((last.text || '').replace(/\s+/g, ' ').slice(0, 80)) + '</div>' +
+      '<div class="chips2">' + (t.status_label ? '<span class="badge st-' + t.status + '">' + (working ? '처리중' : esc(t.status_label)) + '</span>' : '') +
+      (att ? '<span class="tag">📎 ' + att + '</span>' : '') + (t.ticket ? '<span class="tag mono">' + t.ticket + '</span>' : '') + '</div></div>';
+  }).join('') || '<div class="empty" style="height:200px">메일이 없습니다</div>';
+}
+function attHtml(a) {
+  if (a.kind === 'image') return '<button class="att" type="button" data-view="' + a.url + '" data-kind="image" data-name="' + esc(a.filename) + '"><div class="th"><img src="' + a.url + '" alt=""></div><div class="nm">' + esc(a.filename) + '</div><div class="sz">' + kb(a.size) + '</div></button>';
+  if (a.kind === 'video') return '<button class="att" type="button" data-view="' + a.url + '" data-kind="video" data-name="' + esc(a.filename) + '"><div class="th"><video src="' + a.url + '#t=1.5" muted preload="metadata"></video><span class="play"></span></div><div class="nm">' + esc(a.filename) + '</div><div class="sz">' + kb(a.size) + '</div></button>';
+  return '<a class="att small" href="' + a.url + '" download>📄 ' + esc(a.filename) + ' · ' + kb(a.size) + '</a>';
+}
+function renderReader() {
+  var t = state.threads.filter(function (x) { return x.thread_id === state.sel; })[0];
+  if (!t) return;
+  t.messages.forEach(function (m) { if (m.dir === 'in') state.seen[m.id] = 1; });
+  renderList();
+  var box = $('reader');
+  var keepScroll = box.dataset.thread === t.thread_id ? box.scrollTop : null;
+  var sig = t.messages.map(function (m) { return m.id; }).join(',') + t.status;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.dataset.thread = t.thread_id;
+  var html = '<div class="reader-inner"><h1>' + esc(t.subject) + '</h1>' +
+    (t.ticket ? '<div class="small muted">접수번호 <span class="mono">' + t.ticket + '</span> · ' + esc(t.status_label) + '</div>' : '');
+  t.messages.forEach(function (m) {
+    var mine = m.dir === 'out';
+    html += '<article class="mail" id="m-' + m.id + '"><div class="mail-h"><div class="from"><div class="avatar' + (mine ? '' : ' ax') + '">' + (mine ? ME[0].toUpperCase() : 'AX') + '</div><div><b>' + (mine ? '나' : '메일로AX') + '</b><div class="small muted">' + esc(m.from) + '</div></div></div><span class="small muted">' + esc(m.at_label) + '</span></div>';
+    if (mine) html += '<div class="mail-b"><pre>' + esc(m.text) + '</pre></div>';
+    else html += '<iframe sandbox="allow-same-origin" data-src="' + m.html_url + '" title="회신 메일"></iframe>';
+    if (m.attachments.length) html += '<div class="atts">' + m.attachments.map(attHtml).join('') + '</div>';
+    html += '</article>';
+  });
+  var last = t.messages[t.messages.length - 1];
+  if (WORKING.indexOf(t.status) >= 0 && last && last.dir === 'out') {
+    html += '<div class="working" id="working"><span class="spinner"></span><span>메일로AX가 요청을 처리하고 있습니다 · 보안 점검 → 분류 → AI 처리 → 회신' + (t.status === 'video_processing' ? ' (영상 편집 중)' : '') + '</span></div>';
+  }
+  html += '<div class="replybox"><b class="small">답장</b><div class="kitchips" style="margin-top:6px">' +
+    ['승인합니다.', '수정: 15초로 줄이고 자막을 더 크게 해 주세요.', '그대로 진행해 주세요.'].map(function (q) { return '<button class="kitchip" type="button" data-quick="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') +
+    '</div><textarea id="reply-text" placeholder="답장 내용"></textarea><div style="text-align:right;margin-top:8px"><button class="btn primary" type="button" id="reply-send">답장 보내기</button></div></div></div>';
+  box.innerHTML = html;
+  box.querySelectorAll('iframe[data-src]').forEach(function (f) {
+    var url = f.dataset.src;
+    var put = function (h) {
+      f.srcdoc = h;
+      f.onload = function () { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (e) { f.style.height = '600px'; } };
+    };
+    if (state.html[url]) put(state.html[url]);
+    else fetch(url).then(function (r) { return r.text(); }).then(function (h) { state.html[url] = h; put(h); });
+  });
+  if (keepScroll !== null) box.scrollTop = keepScroll;
+}
+
+function send(fd) { return fetch('/admin/api/mailbox/send', { method: 'POST', body: fd }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+
+document.addEventListener('click', function (e) {
+  var t;
+  if ((t = e.target.closest('.thread'))) { state.sel = t.dataset.thread; $('reader').dataset.sig = ''; renderReader(); $('reader').scrollTop = 0; return; }
+  if ((t = e.target.closest('[data-kit]'))) { t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); return; }
+  if ((t = e.target.closest('[data-quick]'))) { $('reply-text').value = t.dataset.quick; return; }
+  if ((t = e.target.closest('[data-view]'))) {
+    $('viewer-title').textContent = t.dataset.name;
+    $('viewer-body').innerHTML = t.dataset.kind === 'video' ? '<video src="' + t.dataset.view + '" controls autoplay playsinline></video>' : '<img src="' + t.dataset.view + '" alt="">';
+    $('viewer').hidden = false; return;
+  }
+  if (e.target.id === 'viewer-close' || e.target.id === 'viewer') { $('viewer').hidden = true; $('viewer-body').innerHTML = ''; return; }
+  if (e.target.id === 'compose-btn') { $('compose').hidden = false; $('c-subject').focus(); return; }
+  if (e.target.id === 'compose-close') { $('compose').hidden = true; return; }
+  if (e.target.id === 'c-send') {
+    var fd = new FormData();
+    fd.append('sender', ME); fd.append('subject', $('c-subject').value); fd.append('body', $('c-body').value);
+    document.querySelectorAll('[data-kit][aria-pressed="true"]').forEach(function (b) { fd.append('kit', b.dataset.kit); });
+    Array.prototype.forEach.call($('c-files').files, function (f) { fd.append('files', f); });
+    e.target.disabled = true;
+    send(fd).then(function (d) {
+      $('compose').hidden = true; e.target.disabled = false;
+      $('c-subject').value = ''; $('c-body').value = ''; $('c-files').value = '';
+      document.querySelectorAll('[data-kit]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+      toast('메일을 보냈습니다'); state.sel = d.thread_id; $('reader').dataset.sig = ''; load();
+    }).catch(function () { e.target.disabled = false; toast('보내기에 실패했습니다'); });
+    return;
+  }
+  if (e.target.id === 'reply-send') {
+    var tt = state.threads.filter(function (x) { return x.thread_id === state.sel; })[0];
+    var txt = $('reply-text').value.trim();
+    if (!tt || !txt) return;
+    var f2 = new FormData();
+    f2.append('sender', ME); f2.append('subject', 'Re: ' + tt.subject.replace(/^(Re:\s*)+/i, '')); f2.append('body', txt); f2.append('thread', tt.thread_id);
+    e.target.disabled = true;
+    send(f2).then(function () { toast('답장을 보냈습니다'); $('reader').dataset.sig = ''; load(); });
+  }
+});
+$('c-form').addEventListener('change', function () {
+  var f = FORMS[this.value]; if (!f) return;
+  $('c-subject').value = f.ex_subject; $('c-body').value = f.ex_body;
+  document.querySelectorAll('[data-kit]').forEach(function (b) { b.setAttribute('aria-pressed', f.ex_files.indexOf(b.dataset.kit) >= 0 ? 'true' : 'false'); });
+  this.value = '';
+});
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('viewer').hidden = true; $('viewer-body').innerHTML = ''; $('compose').hidden = true; } });
+load(); setInterval(load, 2000);
+</script>
+</body>
+</html>

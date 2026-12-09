@@ -138,13 +138,31 @@ async def request_approve(rid: int, request: HttpRequest, s: Session = Depends(g
 
 
 @router.get("/artifacts/{aid}")
-def artifact_download(aid: int, inline: bool = False, s: Session = Depends(get_session)):
+def artifact_download(aid: int, request: HttpRequest, inline: bool = False, s: Session = Depends(get_session)):
     a = s.get(Artifact, aid)
     if not a:
         raise HTTPException(404)
-    disp = "inline" if inline else "attachment"
-    return Response(a.data, media_type=a.mime,
-                    headers={"Content-Disposition": f"{disp}; filename*=UTF-8''{quote(a.filename)}"})
+    return bytes_response(request, a.data, a.mime, a.filename, inline=inline)
+
+
+def bytes_response(request: HttpRequest, data: bytes, mime: str, filename: str, *, inline: bool) -> Response:
+    """Range 요청을 지원하는 파일 응답(브라우저 영상 재생·탐색용)."""
+    import re as _re
+
+    headers = {"Content-Disposition": f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(filename)}",
+               "Accept-Ranges": "bytes"}
+    rng = request.headers.get("range", "")
+    m = _re.match(r"bytes=(\d*)-(\d*)$", rng.strip())
+    size = len(data)
+    if m and size:
+        start = int(m.group(1)) if m.group(1) else max(size - int(m.group(2) or 0), 0)
+        end = int(m.group(2)) if (m.group(1) and m.group(2)) else size - 1
+        end = min(end, size - 1)
+        if start > end:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        return Response(data[start:end + 1], status_code=206, media_type=mime, headers=headers)
+    return Response(data, media_type=mime, headers=headers)
 
 
 @router.get("/outbox/{mid}", response_class=HTMLResponse)
@@ -270,3 +288,107 @@ def _samples() -> list[dict]:
 
 
 SAMPLES = _samples()
+
+
+# ------------------------------------------------------------------ 시연용 메일함 (시뮬레이터를 메일 앱처럼)
+
+@router.get("/mailbox", response_class=HTMLResponse)
+def mailbox_page(request: HttpRequest, user: str = ""):
+    from .. import manual
+
+    me = (user or (settings.admin_emails[0] if settings.admin_emails else "tester@dongseo.ac.kr")).strip().lower()
+    return templates.TemplateResponse(request, "admin/mailbox.html", {
+        "me": me, "service": settings.service_address or LOCAL_ADDRESS, "kit": manual.sample_files(),
+        "forms": manual.FORMS, "demo_ai": bool(__import__("os").getenv("LLM_BACKEND")),
+    })
+
+
+def _att_meta(a) -> dict:
+    url = f"/admin/artifacts/{a.id}?inline=1"
+    return {"filename": a.filename, "mime": a.mime, "size": a.size, "url": url,
+            "kind": "video" if a.mime.startswith("video/") else "image" if a.mime.startswith("image/") else "file"}
+
+
+@router.get("/api/mailbox")
+def mailbox_api(user: str, s: Session = Depends(get_session)):
+    me = user.strip().lower()
+    rows = list(s.scalars(select(LocalMessage).order_by(LocalMessage.id)))
+    mine = [m for m in rows if me in m.sender.lower()]
+    tids = []
+    for m in mine:
+        if m.thread_id not in tids:
+            tids.append(m.thread_id)
+    threads = []
+    for tid in tids:
+        msgs = []
+        for m in (x for x in rows if x.thread_id == tid):
+            atts = [{"filename": a["filename"], "mime": a.get("mime", ""), "size": len(a.get("b64", "")) * 3 // 4,
+                     "url": f"/admin/api/mailbox/inatt/{m.id}/{i}",
+                     "kind": "video" if a.get("mime", "").startswith("video/") else
+                     "image" if a.get("mime", "").startswith("image/") else "file"}
+                    for i, a in enumerate(m.attachments or [])]
+            msgs.append({"id": f"in-{m.id}", "dir": "out", "from": m.sender, "subject": m.subject, "at": m.created_at,
+                         "text": m.body, "attachments": atts})
+        for o in s.scalars(select(OutboxMail).where(OutboxMail.thread_id == tid)):
+            ids = o.attachment_ids or []
+            arts = list(s.scalars(select(Artifact).where(Artifact.id.in_(ids)))) if ids else []
+            msgs.append({"id": f"out-{o.id}", "dir": "in", "from": f"{settings.service_name} <{settings.service_address or LOCAL_ADDRESS}>",
+                         "subject": o.subject, "at": o.sent_at, "kind": o.kind, "html_url": f"/admin/outbox/{o.id}",
+                         "text": o.body_text[:200], "attachments": [_att_meta(a) for a in arts]})
+        msgs.sort(key=lambda x: x["at"])
+        req = s.scalar(select(Request).where(Request.thread_id == tid).order_by(Request.id.desc()))
+        for x in msgs:
+            x["at_label"] = fmt(x["at"], "%m월 %d일 %H:%M")
+            x["at"] = x["at"].isoformat()
+        threads.append({
+            "thread_id": tid, "subject": msgs[0]["subject"] if msgs else "", "messages": msgs,
+            "last_at": msgs[-1]["at"] if msgs else "", "last_label": msgs[-1]["at_label"] if msgs else "",
+            "ticket": req.ticket if req else "", "status": req.status if req else "",
+            "status_label": req.status_label if req else "",
+        })
+    threads.sort(key=lambda t: t["last_at"], reverse=True)
+    return {"threads": threads}
+
+
+@router.get("/api/mailbox/inatt/{mid}/{idx}")
+def mailbox_inbound_attachment(mid: int, idx: int, request: HttpRequest, s: Session = Depends(get_session)):
+    import base64
+
+    m = s.get(LocalMessage, mid)
+    if not m or idx >= len(m.attachments or []):
+        raise HTTPException(404)
+    a = m.attachments[idx]
+    return bytes_response(request, base64.b64decode(a["b64"]), a.get("mime") or "application/octet-stream",
+                          a["filename"], inline=True)
+
+
+@router.post("/api/mailbox/send", dependencies=[Depends(check_same_origin)])
+async def mailbox_send(sender: str = Form(...), subject: str = Form(""), body: str = Form(""),
+                       thread: str = Form(""), files: list[UploadFile] = File(default=[]),
+                       kit: list[str] = Form(default=[])):
+    import mimetypes
+
+    from .. import manual
+    from ..db import session_scope
+
+    atts = []
+    for name in kit:
+        p = manual.sample_path(name)
+        if p:
+            atts.append((name, mimetypes.guess_type(name)[0] or "application/octet-stream", p.read_bytes()))
+    for f in files or []:
+        if f.filename:
+            atts.append((f.filename, f.content_type or "application/octet-stream", await f.read()))
+    in_reply_to = ""
+    if thread:
+        with session_scope() as s2:
+            last = s2.scalar(select(LocalMessage).where(LocalMessage.thread_id == thread)
+                             .order_by(LocalMessage.id.desc()))
+            in_reply_to = last.rfc_message_id if last else ""
+    mid = inject_local_mail(sender=sender, subject=subject, body=body, thread_id=thread, in_reply_to=in_reply_to,
+                            attachments=atts)
+    with session_scope() as s2:
+        tid = s2.scalar(select(LocalMessage.thread_id).where(LocalMessage.message_id == mid))
+    # 처리는 백그라운드로 (메일 앱처럼 보내기 후 바로 돌아오고, 회신은 나중에 도착)
+    asyncio.get_running_loop().run_in_executor(None, worker.tick)
+    return {"thread_id": tid}

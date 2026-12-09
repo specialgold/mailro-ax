@@ -246,3 +246,21 @@ def test_whisper_korean(tmp_path):
     text = transcribe.to_text(segs, with_time=False)
     print("TRANSCRIPT:", text)
     assert "동서" in text or "소프트웨어" in text
+
+
+def test_poll_ignores_local_render_jobs(fake_llm):
+    """로컬 렌더링 중인 작업을 Sora 폴링이 건드리면 안 된다(실제 비동기 환경 회귀 방지)."""
+    from app import pipeline
+    from app.db import session_scope
+    from app.models import Request, VideoJob
+
+    with session_scope() as s:
+        r = Request(ticket="AX-T-1", thread_id="t", first_message_id="m", sender_email="a@dongseo.ac.kr",
+                    status="video_processing")
+        s.add(r)
+        s.flush()
+        s.add(VideoJob(request_id=r.id, provider="local", model="ffmpeg", status="in_progress"))
+    pipeline.poll_video_jobs()
+    with session_scope() as s:
+        assert s.scalar(select(VideoJob.status)) == "in_progress"
+        assert s.scalar(select(Request.status)) == "video_processing"

@@ -884,7 +884,8 @@ def _video_failed(job_id: int, reason: str) -> None:
 def poll_video_jobs() -> None:
     with session_scope() as s:
         jobs = [(j.id, j.status, j.provider_job_id, j.created_at, j.request_id) for j in
-                s.scalars(select(VideoJob).where(VideoJob.status.in_(["queued", "in_progress"])))]
+                s.scalars(select(VideoJob).where(VideoJob.status.in_(["queued", "in_progress"]),
+                                                 VideoJob.provider == "openai"))]  # 로컬 렌더링은 백그라운드 스레드가 관리
     for job_id, status, pid, created, rid in jobs:
         try:
             if status == "queued" or not pid:
