@@ -206,6 +206,24 @@ def handle_incoming(mail: IncomingMail) -> str:
         handle_followup(open_id, mail)
         return "followup"
 
+    # 발신자별 하루 요청 수 제한 (외부 발신자 허용 시 자원 보호)
+    with session_scope() as s:
+        today = local_day_start_utc()
+        used = s.scalar(select(func.count(Request.id)).where(Request.sender_email == mail.sender_email,
+                                                             Request.created_at >= today)) or 0
+        warned = s.scalar(select(func.count(InboundMessage.id)).where(
+            InboundMessage.sender_email == mail.sender_email, InboundMessage.kind == "limited",
+            InboundMessage.received_at >= today)) or 0
+    if settings.sender_daily_limit and used >= settings.sender_daily_limit:
+        _record_inbound(mail, "limited", note=f"일일 {settings.sender_daily_limit}건 초과")
+        transport.mark_processed(mail)
+        log_event(None, "sender_limit", f"{mail.sender_email}: 일일 한도 초과", level="warn")
+        if not warned:  # 하루 한 번만 안내(메일 폭주·반사 방지)
+            _send_unlinked_reply(mail, reply.blocked(
+                None, f"오늘 요청 한도({settings.sender_daily_limit}건)를 모두 사용했습니다.",
+                "내일 다시 요청해 주세요."), "limited")
+        return "limited"
+
     rid = create_request(mail)
     transport.mark_processed(mail)
     process_request(rid)

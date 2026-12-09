@@ -137,9 +137,8 @@ def test_admin_pages(fake_llm):
         assert c.get("/files/short").status_code == 404
 
 
-def test_admin_auth_required(monkeypatch):
+def test_admin_login_flow(monkeypatch):
     monkeypatch.setenv("ADMIN_DEV_MODE", "false")
-    monkeypatch.setenv("ADMIN_EMAILS", "boss@dongseo.ac.kr")
     from app import config
     from fastapi.testclient import TestClient
 
@@ -147,11 +146,40 @@ def test_admin_auth_required(monkeypatch):
     from app.main import app
 
     with TestClient(app) as c:
-        assert c.get("/admin").status_code == 403
-        assert c.get("/admin", headers={"X-Auth-Request-Email": "other@dongseo.ac.kr"}).status_code == 403
-        assert c.get("/admin", headers={"X-Auth-Request-Email": "boss@dongseo.ac.kr"}).status_code == 200
-        assert c.post("/admin/worker/tick", headers={"X-Auth-Request-Email": "boss@dongseo.ac.kr",
-                                                     "Origin": "https://evil.com"}).status_code == 403
+        r = c.get("/admin", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/admin/login")
+        assert c.get("/admin/api/stats").status_code == 401
+        assert c.get("/").status_code == 200                      # 메인은 로그인 없이
+        bad = c.post("/admin/login", data={"username": "admin", "password": "wrong"}, follow_redirects=False)
+        assert "error=1" in bad.headers["location"]
+        ok = c.post("/admin/login", data={"username": "admin", "password": "qwe123", "next": "/admin/usage"},
+                    follow_redirects=False)
+        assert ok.status_code == 303 and ok.headers["location"] == "/admin/usage"
+        assert c.get("/admin").status_code == 200
+        evil = c.post("/admin/login", data={"username": "admin", "password": "qwe123", "next": "https://evil.com"},
+                      follow_redirects=False)
+        assert evil.headers["location"] == "/admin"               # 외부 주소로 리다이렉트 금지
+        assert c.post("/admin/worker/tick", headers={"Origin": "https://evil.com"}).status_code == 403
+        c.get("/admin/logout")
+        assert c.get("/admin", follow_redirects=False).status_code == 303
+
+
+def test_admin_login_lockout(monkeypatch):
+    monkeypatch.setenv("ADMIN_DEV_MODE", "false")
+    from app import config
+    from app.admin import auth
+    from fastapi.testclient import TestClient
+
+    config.reload_settings()
+    auth._fails.clear()
+    from app.main import app
+
+    with TestClient(app) as c:
+        for _ in range(10):
+            c.post("/admin/login", data={"username": "admin", "password": "x"}, follow_redirects=False)
+        r = c.post("/admin/login", data={"username": "admin", "password": "qwe123"}, follow_redirects=False)
+        assert "error=locked" in r.headers["location"]
+    auth._fails.clear()
 
 
 def test_korean_legacy_charset():

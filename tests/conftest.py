@@ -25,10 +25,11 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("BACKGROUND_SYNC", "true")
     monkeypatch.setenv("VIDEO_PROVIDER", "openai")
     monkeypatch.setenv("WHISPER_ENABLED", "false")
-    from app import config, db
+    from app import config, db, session
 
     config.reload_settings()
     db.reset_engine()
+    session.reset()
     db.init_db()
     yield
     db.reset_engine()

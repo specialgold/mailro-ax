@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>메일함 · 메일로AX 시연</title>
+<title>{{ '체험 메일함' if trial else '메일함' }} · 메일로AX</title>
 <link rel="stylesheet" href="/static/admin.css?v=3">
 <style>
   html, body { height: 100%; }
@@ -85,10 +85,10 @@
 <header class="mb-top">
   <div class="left">
     <div class="avatar" style="border-radius:8px">✉</div>
-    <div><div class="app">메일함</div><div class="sub">메일로AX 시연용 가상 메일 클라이언트</div></div>
+    <div><div class="app">{{ '체험 메일함' if trial else '메일함' }}</div><div class="sub">{{ '로그인 없이 메일로AX를 써 보는 가상 메일함 · 실제 메일은 발송되지 않습니다' if trial else '메일로AX 시연용 가상 메일 클라이언트' }}</div></div>
     {% if demo_ai %}<span class="demo-note">시연 모드 · AI 문구는 예시 응답</span>{% endif %}
   </div>
-  <div class="acct"><span>{{ me }}</span><div class="avatar">{{ me[0]|upper }}</div><a class="small" href="/admin" style="margin-left:8px">관리자</a></div>
+  <div class="acct"><span>{{ me_label }}</span><div class="avatar">{{ me[0]|upper }}</div><a class="small" href="{{ back_url }}" style="margin-left:8px">{{ back_label }}</a></div>
 </header>
 
 <div class="mb">
@@ -96,6 +96,8 @@
     <button class="btn primary compose-btn" id="compose-btn" type="button">✎ 메일 쓰기</button>
     <div class="item"><span>받은편지함</span><span id="unread-n"></span></div>
     <div class="hint">요청 주소<br><b style="color:var(--text-2)">{{ service }}</b></div>
+    {% if quota %}<div class="hint" id="quota">오늘 남은 요청 <b>{{ [quota.limit - quota.used, 0]|max }}</b> / {{ quota.limit }}건</div>{% endif %}
+    {% if trial %}<div class="hint">처음이라면 <b>메일 쓰기 → 양식 불러오기</b>에서 예시를 골라 보내 보세요. 1~3분 안에 회신이 옵니다.</div>{% endif %}
   </aside>
   <section class="list" id="list"></section>
   <section class="reader" id="reader"><div class="empty"><div>메일을 선택하거나<br><b>메일 쓰기</b>로 요청을 보내 보세요.</div></div></section>
@@ -130,7 +132,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
-var ME = {{ me|tojson }}, FORMS = {{ forms|tojson }};
+var ME = {{ me|tojson }}, FORMS = {{ forms|tojson }}, API_LIST = {{ api_list|tojson }}, API_SEND = {{ api_send|tojson }},
+    TRIAL = {{ 'true' if trial else 'false' }}, PREFILL = {{ prefill|tojson }};
 var state = { threads: [], sel: null, seen: null, html: {} };
 var WORKING = ['received', 'processing', 'video_processing'];
 function $(id) { return document.getElementById(id); }
@@ -139,7 +142,8 @@ function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('
 function kb(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
 
 function load() {
-  return fetch('/admin/api/mailbox?user=' + encodeURIComponent(ME)).then(function (r) { return r.json(); }).then(function (d) {
+  return fetch(API_LIST, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.quota && $('quota')) $('quota').innerHTML = '오늘 남은 요청 <b>' + Math.max(d.quota.limit - d.quota.used, 0) + '</b> / ' + d.quota.limit + '건';
     var first = state.seen === null;
     if (first) state.seen = {};
     var fresh = 0;
@@ -214,7 +218,14 @@ function renderReader() {
   if (keepScroll !== null) box.scrollTop = keepScroll;
 }
 
-function send(fd) { return fetch('/admin/api/mailbox/send', { method: 'POST', body: fd }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+function send(fd) {
+  return fetch(API_SEND, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) {
+      if (!r.ok) throw new Error(d.error || d.detail || ('오류 ' + r.status));
+      return d;
+    });
+  });
+}
 
 document.addEventListener('click', function (e) {
   var t;
@@ -240,7 +251,7 @@ document.addEventListener('click', function (e) {
       $('c-subject').value = ''; $('c-body').value = ''; $('c-files').value = '';
       document.querySelectorAll('[data-kit]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
       toast('메일을 보냈습니다'); state.sel = d.thread_id; $('reader').dataset.sig = ''; load();
-    }).catch(function () { e.target.disabled = false; toast('보내기에 실패했습니다'); });
+    }).catch(function (err) { e.target.disabled = false; toast(err.message || '보내기에 실패했습니다'); });
     return;
   }
   if (e.target.id === 'reply-send') {
@@ -250,7 +261,8 @@ document.addEventListener('click', function (e) {
     var f2 = new FormData();
     f2.append('sender', ME); f2.append('subject', 'Re: ' + tt.subject.replace(/^(Re:\s*)+/i, '')); f2.append('body', txt); f2.append('thread', tt.thread_id);
     e.target.disabled = true;
-    send(f2).then(function () { toast('답장을 보냈습니다'); $('reader').dataset.sig = ''; load(); });
+    send(f2).then(function () { toast('답장을 보냈습니다'); $('reader').dataset.sig = ''; load(); })
+      .catch(function (err) { e.target.disabled = false; toast(err.message || '보내기에 실패했습니다'); });
   }
 });
 $('c-form').addEventListener('change', function () {
@@ -260,6 +272,12 @@ $('c-form').addEventListener('change', function () {
   this.value = '';
 });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('viewer').hidden = true; $('viewer-body').innerHTML = ''; $('compose').hidden = true; } });
+if (PREFILL) {
+  $('compose').hidden = false;
+  $('c-subject').value = PREFILL.subject; $('c-body').value = PREFILL.body;
+  document.querySelectorAll('[data-kit]').forEach(function (b) { b.setAttribute('aria-pressed', PREFILL.kit.indexOf(b.dataset.kit) >= 0 ? 'true' : 'false'); });
+  if (history.replaceState) history.replaceState(null, '', location.pathname);
+}
 load(); setInterval(load, 2000);
 </script>
 </body>

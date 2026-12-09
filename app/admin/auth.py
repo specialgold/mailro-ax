@@ -1,39 +1,73 @@
-"""관리자 인증.
+"""관리자 인증: 아이디·비밀번호 로그인 → 서명된 세션 쿠키.
 
-1) AX 플레이그라운드 로그인 헤더(X-Auth-Request-Email) + ADMIN_EMAILS 허용목록  ← 권장
-2) ADMIN_PASSWORD 기반 HTTP Basic (로컬/비상용)
-3) ADMIN_DEV_MODE=true (로컬 개발 전용)
+ADMIN_USERNAME / ADMIN_PASSWORD (기본 admin / qwe123 — 운영 시 환경변수로 변경 권장)
+ADMIN_DEV_MODE=true 이면 로그인 생략(로컬 개발 전용).
 """
 from __future__ import annotations
 
-import base64
 import secrets
+import threading
+import time
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request
 
+from .. import session
 from ..config import settings
+
+COOKIE = "axadmin"
+
+
+class NotAuthenticated(Exception):
+    """main.py의 예외 처리기가 로그인 화면으로 보내거나 401을 돌려준다."""
 
 
 def current_admin(request: Request) -> str:
     if settings.admin_dev_mode:
         return "dev"
-    email = (request.headers.get("x-auth-request-email") or "").strip().lower()
-    if email and settings.admin_emails and email in settings.admin_emails:
-        return email
-    if settings.admin_password:
-        auth = request.headers.get("authorization", "")
-        if auth.lower().startswith("basic "):
-            try:
-                user, _, pw = base64.b64decode(auth[6:]).decode().partition(":")
-            except Exception:  # noqa: BLE001
-                user, pw = "", ""
-            if secrets.compare_digest(pw, settings.admin_password):
-                return user or "admin"
-        raise HTTPException(401, "관리자 인증이 필요합니다.", headers={"WWW-Authenticate": 'Basic realm="axmail"'})
-    if email:
-        raise HTTPException(403, f"{email} 계정은 관리자 권한이 없습니다. (ADMIN_EMAILS 설정 확인)")
-    raise HTTPException(403, "관리자 인증 정보가 없습니다. 앱 접근 범위를 로그인 필요로 설정하고 ADMIN_EMAILS를 지정하세요.")
+    data = session.verify(request.cookies.get(COOKIE, ""))
+    if data and data.get("role") == "admin":
+        return str(data.get("u", "admin"))
+    raise NotAuthenticated()
+
+
+def check_password(username: str, password: str) -> bool:
+    ok_u = secrets.compare_digest(username.strip().encode(), settings.admin_username.encode())
+    ok_p = secrets.compare_digest(password.encode(), settings.admin_password.encode())
+    return ok_u and ok_p and bool(settings.admin_password)
+
+
+def issue(username: str) -> str:
+    return session.sign({"role": "admin", "u": username}, settings.session_hours * 3600)
+
+
+# ---- 로그인 실패 제한 (IP당 10분에 10회)
+_fails: dict[str, list[float]] = {}
+_flock = threading.Lock()
+WINDOW, MAX_FAILS = 600, 10
+
+
+def client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")) or "-"
+
+
+def locked(ip: str) -> bool:
+    now = time.time()
+    with _flock:
+        arr = [t for t in _fails.get(ip, []) if now - t < WINDOW]
+        _fails[ip] = arr
+        return len(arr) >= MAX_FAILS
+
+
+def record_fail(ip: str) -> None:
+    with _flock:
+        _fails.setdefault(ip, []).append(time.time())
+
+
+def clear_fails(ip: str) -> None:
+    with _flock:
+        _fails.pop(ip, None)
 
 
 def check_same_origin(request: Request) -> None:

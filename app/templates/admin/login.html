@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>관리자 로그인 · 메일로AX</title>
+<link rel="stylesheet" href="/static/admin.css?v=3">
+<style>
+  body { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .login { width: min(380px, 100%); padding: 28px; }
+  .login h1 { font-size: 20px; margin: 14px 0 4px; }
+  .login input { width: 100%; padding: 10px 12px; font-size: 15px; }
+  .login .btn { width: 100%; justify-content: center; padding: 11px; font-size: 15px; margin-top: 18px; }
+  .err { background: var(--err-soft); color: var(--err); border-radius: 8px; padding: 9px 12px; font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<form class="card login" method="post" action="/admin/login">
+  <div class="brand" style="padding:0"><div class="brand-mark">AX</div><div class="brand-name">메일로AX</div></div>
+  <h1>관리자 로그인</h1>
+  <div class="small muted">처리 현황·통계·요청 이력을 관리합니다.</div>
+  {% if error == 'locked' %}<div class="err" role="alert">로그인 실패가 많아 10분간 잠겼습니다. 잠시 후 다시 시도하세요.</div>
+  {% elif error %}<div class="err" role="alert">아이디 또는 비밀번호가 올바르지 않습니다.</div>{% endif %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <label class="f" for="username">아이디</label>
+  <input id="username" name="username" autocomplete="username" required autofocus>
+  <label class="f" for="password">비밀번호</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button class="btn primary" type="submit">로그인</button>
+  <div class="small" style="margin-top:16px;text-align:center"><a href="/">메인 화면</a> · <a href="/try">체험 메일함</a></div>
+</form>
+</body>
+</html>

@@ -22,7 +22,7 @@
       <a href="/admin/simulator" class="{{ 'on' if nav == 'simulator' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>메일 시뮬레이터</a>
       <a href="/admin/system" class="{{ 'on' if nav == 'system' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>시스템</a>
     </nav>
-    <div class="side-foot">{{ admin }}<br>{{ settings.service_address or '수신 주소 미설정' }}</div>
+    <div class="side-foot">{{ admin }} · <a href="/admin/logout">로그아웃</a><br>{{ settings.service_address or '수신 주소 미설정' }}<br><a href="/" target="_blank">메인 화면</a> · <a href="/try" target="_blank">체험 메일함</a></div>
   </aside>
   <main class="main">
     {% block body %}{% endblock %}

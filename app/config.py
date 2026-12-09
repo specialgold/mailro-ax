@@ -89,9 +89,21 @@ class Settings:
     # --- 접근 통제 ---
     allowed_senders: list[str] = field(default_factory=lambda: _list("ALLOWED_SENDERS"))
     allowed_domains: list[str] = field(default_factory=lambda: _list("ALLOWED_DOMAINS"))
-    admin_emails: list[str] = field(default_factory=lambda: _list("ADMIN_EMAILS"))
-    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
+    admin_emails: list[str] = field(default_factory=lambda: _list("ADMIN_EMAILS"))  # 시뮬레이터 기본 발신자 등
+    # 관리자 로그인 (운영 시 환경변수로 반드시 변경 권장)
+    admin_username: str = field(default_factory=lambda: os.getenv("ADMIN_USERNAME", "admin"))
+    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", "qwe123"))
     admin_dev_mode: bool = field(default_factory=lambda: _bool("ADMIN_DEV_MODE", False))
+    secret_key: str = field(default_factory=lambda: os.getenv("SECRET_KEY", ""))
+    session_hours: int = field(default_factory=lambda: _int("SESSION_HOURS", 12))
+
+    # --- 사용량 보호 (공개 체험·외부 발신자 허용 시) ---
+    sender_daily_limit: int = field(default_factory=lambda: _int("SENDER_DAILY_LIMIT", 30))
+    trial_enabled: bool = field(default_factory=lambda: _bool("TRIAL_ENABLED", True))
+    trial_daily_limit: int = field(default_factory=lambda: _int("TRIAL_DAILY_LIMIT", 10))
+    trial_ip_daily_limit: int = field(default_factory=lambda: _int("TRIAL_IP_DAILY_LIMIT", 30))
+    trial_queue_max: int = field(default_factory=lambda: _int("TRIAL_QUEUE_MAX", 6))
+    trial_upload_mb: float = field(default_factory=lambda: _float("TRIAL_UPLOAD_MB", 25))
 
     # --- 첨부파일 ---
     max_attachment_mb: float = field(default_factory=lambda: _float("MAX_ATTACHMENT_MB", 10))

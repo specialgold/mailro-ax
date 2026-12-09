@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from urllib.parse import quote
 
 from . import worker
-from .admin.routes import router as admin_router, templates
+from .admin.auth import NotAuthenticated
+from .admin.routes import public_router as admin_public_router, router as admin_router, templates
 from .config import settings
 from .db import get_session, init_db
 from .models import Artifact
@@ -41,7 +42,23 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="메일로AX", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(admin_public_router)
 app.include_router(admin_router)
+
+from .trial import router as trial_router  # noqa: E402
+
+app.include_router(trial_router)
+
+
+@app.exception_handler(NotAuthenticated)
+async def _not_authenticated(request: HttpRequest, exc: NotAuthenticated):
+    from fastapi.responses import JSONResponse, RedirectResponse
+    from urllib.parse import quote as _q
+
+    if request.method == "GET" and "/api/" not in request.url.path:
+        nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
+        return RedirectResponse(f"/admin/login?next={_q(nxt)}", status_code=303)
+    return JSONResponse({"detail": "관리자 로그인이 필요합니다."}, status_code=401)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 

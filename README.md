@@ -53,14 +53,24 @@ docs/GOOGLE_CLOUD_SETUP.md   Google Cloud 준비물
 - **음성 인식**: faster-whisper `small` 모델을 이미지에 포함해 오프라인으로 동작합니다. Docker 이미지는 약 2.5GB입니다.
 - **저장소**: 모든 상태·생성물은 `DATABASE_URL`(PostgreSQL)에 저장합니다(컨테이너 파일은 재배포 시 사라지므로).
 
+## 접근 방식
+
+| 화면 | 주소 | 권한 |
+|---|---|---|
+| 사용 안내·요청 양식·테스트 키트 | `/` | 누구나 (로그인 없음) |
+| 체험 메일함 | `/try` | 누구나 — 브라우저마다 체험 주소 자동 발급, 자기 메일만 보임, 1인 하루 10건 등 한도 |
+| 관리자 (대시보드·요청·사용량·시스템) | `/admin` | 아이디·비밀번호 로그인 (`ADMIN_USERNAME` / `ADMIN_PASSWORD`, 기본 admin / qwe123 — 변경 권장) |
+
+실제 메일 요청은 `ALLOWED_DOMAINS`를 비워 두면 외부 계정(심사위원 등)도 보낼 수 있고, 발신자당 하루 `SENDER_DAILY_LIMIT`건으로 보호됩니다.
+
 ## AX 플레이그라운드 배포
 
 1. 이 저장소를 GitHub에 올립니다.
 2. https://ax.dongseo.ac.kr/projects/new 에서 **Git 저장소 주소**를 입력합니다. 저장소 루트에 `Dockerfile`이 있어 그대로 빌드됩니다(포트는 `PORT`, 기본 8000).
 3. 프로젝트 설정:
-   - **접근 범위**: “로그인 필요”(학교 계정)로 설정해야 관리자 인증 헤더(`X-Auth-Request-Email`)가 전달됩니다.
+   - **접근 범위**: “누구나(로그인 없음)” — 메인·체험은 공개, 관리자는 앱 자체 로그인으로 보호됩니다.
    - **데이터 등급**: Gmail API로 나가는 통신이 필요하므로 외부 통신이 허용되는 등급으로 설정합니다.
-   - **환경변수**: `.env.example` 참고. 최소 `ADMIN_EMAILS`, `ALLOWED_DOMAINS`, `PUBLIC_BASE_URL`.
+   - **환경변수**: `.env.example` 참고. 최소 `ADMIN_PASSWORD`(변경), `PUBLIC_BASE_URL`.
 4. 배포 후 `https://<이름>.ax.dongseo.ac.kr/admin` → **메일 시뮬레이터**로 바로 시연할 수 있습니다(Gmail 설정 전에도 동작).
 5. Gmail 준비가 끝나면 `MAIL_TRANSPORT=gmail`과 `GMAIL_*` 값을 넣고 재시작합니다 → [docs/GOOGLE_CLOUD_SETUP.md](docs/GOOGLE_CLOUD_SETUP.md)
 6. 영상 편집은 별도 설정 없이 동작합니다(이미지에 FFmpeg·Whisper 포함). 서버가 느리면 `VIDEO_RESOLUTION=720`.

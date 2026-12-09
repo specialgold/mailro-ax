@@ -46,6 +46,8 @@ def check_sender(mail: IncomingMail, own_address: str) -> SenderCheck:
         return SenderCheck("ignore", "자동응답/대량메일")
     if re.match(r"^(mailer-daemon|postmaster|no-?reply|donotreply)@", sender):
         return SenderCheck("ignore", "시스템 발신 주소")
+    if mail.transport == "local" and mail.sender_domain == "trial.mailroax":
+        return SenderCheck("allow")  # 공개 체험 메일함 (사용량 제한은 /try에서 적용)
     if mail.transport == "gmail" and os.getenv("REQUIRE_SENDER_AUTH", "true").lower() != "false":
         own_domain = own_address.rsplit("@", 1)[-1].lower() if "@" in own_address else ""
         # 같은 Workspace 내부 메일은 Authentication-Results 헤더가 없을 수 있다

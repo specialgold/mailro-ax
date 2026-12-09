@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import pipeline, worker
+from .. import background, pipeline, worker
 from ..config import settings
 from ..db import get_session
 from ..mail import active_transports
@@ -298,56 +298,18 @@ def mailbox_page(request: HttpRequest, user: str = ""):
 
     me = (user or (settings.admin_emails[0] if settings.admin_emails else "tester@dongseo.ac.kr")).strip().lower()
     return templates.TemplateResponse(request, "admin/mailbox.html", {
-        "me": me, "service": settings.service_address or LOCAL_ADDRESS, "kit": manual.sample_files(),
+        "me": me, "me_label": me, "service": settings.service_address or LOCAL_ADDRESS, "kit": manual.sample_files(),
         "forms": manual.FORMS, "demo_ai": bool(__import__("os").getenv("LLM_BACKEND")),
+        "api_list": "/admin/api/mailbox?user=" + quote(me), "api_send": "/admin/api/mailbox/send",
+        "trial": False, "back_url": "/admin", "back_label": "관리자", "prefill": None, "quota": None,
     })
-
-
-def _att_meta(a) -> dict:
-    url = f"/admin/artifacts/{a.id}?inline=1"
-    return {"filename": a.filename, "mime": a.mime, "size": a.size, "url": url,
-            "kind": "video" if a.mime.startswith("video/") else "image" if a.mime.startswith("image/") else "file"}
 
 
 @router.get("/api/mailbox")
 def mailbox_api(user: str, s: Session = Depends(get_session)):
-    me = user.strip().lower()
-    rows = list(s.scalars(select(LocalMessage).order_by(LocalMessage.id)))
-    mine = [m for m in rows if me in m.sender.lower()]
-    tids = []
-    for m in mine:
-        if m.thread_id not in tids:
-            tids.append(m.thread_id)
-    threads = []
-    for tid in tids:
-        msgs = []
-        for m in (x for x in rows if x.thread_id == tid):
-            atts = [{"filename": a["filename"], "mime": a.get("mime", ""), "size": len(a.get("b64", "")) * 3 // 4,
-                     "url": f"/admin/api/mailbox/inatt/{m.id}/{i}",
-                     "kind": "video" if a.get("mime", "").startswith("video/") else
-                     "image" if a.get("mime", "").startswith("image/") else "file"}
-                    for i, a in enumerate(m.attachments or [])]
-            msgs.append({"id": f"in-{m.id}", "dir": "out", "from": m.sender, "subject": m.subject, "at": m.created_at,
-                         "text": m.body, "attachments": atts})
-        for o in s.scalars(select(OutboxMail).where(OutboxMail.thread_id == tid)):
-            ids = o.attachment_ids or []
-            arts = list(s.scalars(select(Artifact).where(Artifact.id.in_(ids)))) if ids else []
-            msgs.append({"id": f"out-{o.id}", "dir": "in", "from": f"{settings.service_name} <{settings.service_address or LOCAL_ADDRESS}>",
-                         "subject": o.subject, "at": o.sent_at, "kind": o.kind, "html_url": f"/admin/outbox/{o.id}",
-                         "text": o.body_text[:200], "attachments": [_att_meta(a) for a in arts]})
-        msgs.sort(key=lambda x: x["at"])
-        req = s.scalar(select(Request).where(Request.thread_id == tid).order_by(Request.id.desc()))
-        for x in msgs:
-            x["at_label"] = fmt(x["at"], "%m월 %d일 %H:%M")
-            x["at"] = x["at"].isoformat()
-        threads.append({
-            "thread_id": tid, "subject": msgs[0]["subject"] if msgs else "", "messages": msgs,
-            "last_at": msgs[-1]["at"] if msgs else "", "last_label": msgs[-1]["at_label"] if msgs else "",
-            "ticket": req.ticket if req else "", "status": req.status if req else "",
-            "status_label": req.status_label if req else "",
-        })
-    threads.sort(key=lambda t: t["last_at"], reverse=True)
-    return {"threads": threads}
+    from .. import mailbox
+
+    return {"threads": mailbox.threads(s, user.strip().lower(), mailbox.ADMIN_URLS)}
 
 
 @router.get("/api/mailbox/inatt/{mid}/{idx}")
@@ -366,29 +328,59 @@ def mailbox_inbound_attachment(mid: int, idx: int, request: HttpRequest, s: Sess
 async def mailbox_send(sender: str = Form(...), subject: str = Form(""), body: str = Form(""),
                        thread: str = Form(""), files: list[UploadFile] = File(default=[]),
                        kit: list[str] = Form(default=[])):
-    import mimetypes
+    from .. import mailbox
 
-    from .. import manual
-    from ..db import session_scope
-
-    atts = []
-    for name in kit:
-        p = manual.sample_path(name)
-        if p:
-            atts.append((name, mimetypes.guess_type(name)[0] or "application/octet-stream", p.read_bytes()))
-    for f in files or []:
-        if f.filename:
-            atts.append((f.filename, f.content_type or "application/octet-stream", await f.read()))
-    in_reply_to = ""
-    if thread:
-        with session_scope() as s2:
-            last = s2.scalar(select(LocalMessage).where(LocalMessage.thread_id == thread)
-                             .order_by(LocalMessage.id.desc()))
-            in_reply_to = last.rfc_message_id if last else ""
-    mid = inject_local_mail(sender=sender, subject=subject, body=body, thread_id=thread, in_reply_to=in_reply_to,
-                            attachments=atts)
-    with session_scope() as s2:
-        tid = s2.scalar(select(LocalMessage.thread_id).where(LocalMessage.message_id == mid))
+    uploads = [(f.filename, f.content_type or "application/octet-stream", await f.read()) for f in files or []
+               if f.filename]
+    tid = await asyncio.to_thread(mailbox.send, sender=sender, subject=subject, body=body, thread=thread, kit=kit,
+                                  uploads=uploads)
     # 처리는 백그라운드로 (메일 앱처럼 보내기 후 바로 돌아오고, 회신은 나중에 도착)
-    asyncio.get_running_loop().run_in_executor(None, worker.tick)
+    if background._sync():
+        await asyncio.to_thread(worker.tick)  # 테스트: 처리 완료까지 대기
+    else:
+        asyncio.get_running_loop().run_in_executor(None, worker.tick)
     return {"thread_id": tid}
+
+
+# ------------------------------------------------------------------ 로그인 (인증 불필요 라우터)
+
+public_router = APIRouter()
+
+
+@public_router.get("/admin/login", response_class=HTMLResponse)
+def login_page(request: HttpRequest, next: str = "/admin", error: str = ""):
+    return templates.TemplateResponse(request, "admin/login.html", {"next": _safe_next(next), "error": error})
+
+
+def _safe_next(nxt: str) -> str:
+    return nxt if nxt.startswith("/admin") and "//" not in nxt else "/admin"
+
+
+@public_router.post("/admin/login", dependencies=[Depends(check_same_origin)])
+def login_submit(request: HttpRequest, username: str = Form(""), password: str = Form(""), next: str = Form("/admin")):
+    from .auth import COOKIE, check_password, clear_fails, client_ip, issue, locked, record_fail
+    from .. import session
+
+    ip = client_ip(request)
+    nxt = _safe_next(next)
+    if locked(ip):
+        return RedirectResponse(f"/admin/login?error=locked&next={quote(nxt)}", status_code=303)
+    if not check_password(username, password):
+        record_fail(ip)
+        pipeline.log_event(None, "admin_login_failed", f"{ip} · {username[:40]}", level="warn")
+        return RedirectResponse(f"/admin/login?error=1&next={quote(nxt)}", status_code=303)
+    clear_fails(ip)
+    pipeline.log_event(None, "admin_login", f"{ip} · {username[:40]}")
+    resp = RedirectResponse(nxt, status_code=303)
+    resp.set_cookie(COOKIE, issue(username.strip()), max_age=settings.session_hours * 3600, httponly=True,
+                    samesite="lax", secure=session.is_https(request), path="/")
+    return resp
+
+
+@public_router.get("/admin/logout")
+def logout():
+    from .auth import COOKIE
+
+    resp = RedirectResponse("/admin/login", status_code=303)
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
