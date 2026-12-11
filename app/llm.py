@@ -52,7 +52,7 @@ def _env_backend() -> Optional[Backend]:
     return getattr(importlib.import_module(mod), attr)
 
 
-def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature: float, json_mode: bool) -> LlmResult:
+def _get_client():
     global _client
     if not settings.llm_configured:
         raise LlmError("AI 설정(OPENAI_API_KEY)이 없습니다.")
@@ -65,6 +65,11 @@ def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature
             timeout=settings.llm_timeout_sec,
             max_retries=2,
         )
+    return _client
+
+
+def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature: float, json_mode: bool) -> LlmResult:
+    _get_client()
     kwargs: dict[str, Any] = dict(model=settings.llm_model, messages=messages, max_tokens=max_tokens,
                                   temperature=temperature)
     if json_mode:
@@ -149,3 +154,46 @@ def chat_json(system: str, user: str, *, purpose: str, request_id: Optional[int]
         except (LlmError, json.JSONDecodeError) as e:
             last = e
     raise LlmError(f"JSON 응답 실패: {last}")
+
+
+PROBE_SYSTEM = ("당신은 대학 홍보팀 보조입니다. 요청을 분류해 JSON으로만 답하세요: "
+                '{"task": "sns|card|video|summary|qa", "title": "...", "reason": "한 문장"}')
+PROBE_USER = "다음 주 해커톤 참가자 모집 인스타그램 게시글을 써 주세요. 12월 20일 공학관 101호."
+
+
+def probe(variant: str = "plain", max_tokens: int = 800) -> dict[str, Any]:
+    """실제 모델의 원문 응답을 그대로 돌려준다(관리자 점검용). variant: plain|nothink|notag|effort|models|text"""
+    t0 = time.monotonic()
+    try:
+        _get_client()
+        if variant == "models":
+            return {"models": [m.id for m in _client.models.list().data]}
+        messages = [{"role": "system", "content": PROBE_SYSTEM}, {"role": "user", "content": PROBE_USER}]
+        kw: dict[str, Any] = dict(model=settings.llm_model, messages=messages, max_tokens=max_tokens, temperature=0.3)
+        if variant != "text":
+            kw["response_format"] = {"type": "json_object"}
+        if variant == "nothink":
+            kw["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+        elif variant == "notag":
+            messages[1]["content"] += " /no_think"
+        elif variant == "effort":
+            kw["reasoning_effort"] = "low"
+        resp = _client.chat.completions.create(**kw)
+        ch = resp.choices[0]
+        msg = ch.message
+        content = msg.content or ""
+        extra = getattr(msg, "model_extra", None) or {}
+        reasoning = extra.get("reasoning_content") or extra.get("reasoning") or ""
+        u = resp.usage
+        return {
+            "variant": variant, "model": getattr(resp, "model", ""), "finish_reason": ch.finish_reason,
+            "ms": int((time.monotonic() - t0) * 1000),
+            "usage": {"prompt": getattr(u, "prompt_tokens", 0), "completion": getattr(u, "completion_tokens", 0),
+                      "details": str(getattr(u, "completion_tokens_details", ""))[:200]},
+            "content_len": len(content), "content_head": content[:900], "content_tail": content[-500:],
+            "has_think_open": "<think>" in content, "has_think_close": "</think>" in content,
+            "reasoning_len": len(str(reasoning)), "reasoning_head": str(reasoning)[:300],
+            "message_extra_keys": list(extra.keys()),
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"variant": variant, "error": f"{type(e).__name__}: {str(e)[:500]}", "ms": int((time.monotonic() - t0) * 1000)}

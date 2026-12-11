@@ -255,6 +255,14 @@ async def worker_tick(request: HttpRequest):
     return RedirectResponse(request.headers.get("referer") or "/admin", status_code=303)
 
 
+@router.get("/api/llm-probe")
+async def llm_probe(v: str = "plain", max_tokens: int = 800):
+    """AI 연결 점검(관리자 전용): 실제 모델의 원문 응답 형태(추론 출력·잘림 여부)를 확인한다."""
+    from .. import llm
+
+    return await asyncio.to_thread(llm.probe, v, max(50, min(max_tokens, 4000)))
+
+
 @router.get("/system", response_class=HTMLResponse)
 def system_page(request: HttpRequest):
     gmail = None
