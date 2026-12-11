@@ -62,11 +62,13 @@ async def _not_authenticated(request: HttpRequest, exc: NotAuthenticated):
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 
+APP_VERSION = "2026.12.11-whisper-offline"  # 배포 반영 확인용
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "transport": settings.mail_transport, "llm": settings.llm_configured,
             "video": settings.video_configured, "worker": worker.get_kv("worker").get("at"),
-            "llm_thinking": not settings.llm_disable_thinking}
+            "llm_thinking": not settings.llm_disable_thinking, "version": APP_VERSION}
 
 
 @app.get("/", response_class=HTMLResponse)
