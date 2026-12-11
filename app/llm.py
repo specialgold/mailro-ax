@@ -74,16 +74,28 @@ def _openai_backend(messages: list[dict[str, str]], max_tokens: int, temperature
                                   temperature=temperature)
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
-    try:
-        resp = _client.chat.completions.create(**kwargs)
-    except Exception as e:  # json_object 미지원 서버 대비
-        if json_mode and "response_format" in str(e):
-            kwargs.pop("response_format", None)
+    if settings.llm_disable_thinking:
+        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    resp = None
+    for _ in range(3):  # 서버가 지원하지 않는 옵션은 빼고 다시 시도
+        try:
             resp = _client.chat.completions.create(**kwargs)
-        else:
-            raise
-    text = resp.choices[0].message.content or ""
+            break
+        except Exception as e:
+            msg = str(e)
+            if "extra_body" in kwargs and ("chat_template_kwargs" in msg or "enable_thinking" in msg):
+                kwargs.pop("extra_body")
+            elif "response_format" in kwargs and "response_format" in msg:
+                kwargs.pop("response_format")
+            else:
+                raise
+    if resp is None:
+        raise LlmError("AI 호출 실패")
+    choice = resp.choices[0]
+    text = choice.message.content or ""
     u = getattr(resp, "usage", None)
+    if not text.strip() and choice.finish_reason == "length":
+        raise LlmError(f"AI 응답이 출력 한도({max_tokens}토큰)에서 잘려 내용이 비었습니다.")
     return LlmResult(text=text, prompt_tokens=getattr(u, "prompt_tokens", 0) or 0,
                      completion_tokens=getattr(u, "completion_tokens", 0) or 0)
 
@@ -92,7 +104,12 @@ _THINK = re.compile(r"<think>.*?</think>", re.S)
 
 
 def clean(text: str) -> str:
-    return _THINK.sub("", text).strip()
+    text = _THINK.sub("", text)
+    if "</think>" in text:  # 여는 태그 없이 추론이 섞여 나온 경우
+        text = text.rsplit("</think>", 1)[1]
+    elif text.lstrip().startswith("<think>"):  # 추론 도중 잘린 경우
+        text = ""
+    return text.strip()
 
 
 def chat(system: str, user: str, *, purpose: str, request_id: Optional[int] = None,
@@ -147,7 +164,7 @@ def chat_json(system: str, user: str, *, purpose: str, request_id: Optional[int]
     last: Exception | None = None
     for attempt in range(2):
         txt = chat(system + "\n\n반드시 JSON 객체 하나만 출력하세요. 설명이나 코드블록 없이.",
-                   user, purpose=purpose, request_id=request_id, max_tokens=max_tokens,
+                   user, purpose=purpose, request_id=request_id, max_tokens=max_tokens * (1 + attempt),
                    temperature=temperature if attempt == 0 else 0.1, json_mode=True)
         try:
             return parse_json(txt)

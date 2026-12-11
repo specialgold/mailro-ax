@@ -341,3 +341,48 @@ def test_same_origin_behind_proxy():
               {"host": "svc", "origin": "https://evil.example"}):
         with pytest.raises(HTTPException):
             check_same_origin(req(h))
+
+
+def test_llm_clean_reasoning_variants():
+    from app.llm import clean, parse_json
+
+    assert clean('<think>a{"x":1}</think>{"ok": 1}') == '{"ok": 1}'
+    assert clean('reasoning with { braces }</think>\n{"ok": 2}') == '{"ok": 2}'
+    assert clean("<think>잘린 추론 {") == ""
+    assert parse_json('생각 {x}</think>```json\n{"ok": 3}\n```') == {"ok": 3}
+
+
+def test_openai_backend_disables_thinking_and_falls_back(monkeypatch):
+    """추론 끄기 옵션을 보내고, 서버가 거부하면 옵션을 빼고 다시 호출한다."""
+    from types import SimpleNamespace as NS
+
+    from app import llm
+
+    calls = []
+
+    class Comp:
+        def create(self, **kw):
+            calls.append(kw)
+            if len(calls) == 1:
+                raise RuntimeError("unsupported param chat_template_kwargs")
+            return NS(choices=[NS(message=NS(content='{"a": 1}'), finish_reason="stop")],
+                      usage=NS(prompt_tokens=3, completion_tokens=4))
+
+    monkeypatch.setattr(llm, "_client", NS(chat=NS(completions=Comp())))
+    monkeypatch.setattr(llm.settings, "openai_api_key", "x")
+    r = llm._openai_backend([{"role": "user", "content": "hi"}], 100, 0.1, True)
+    assert r.text == '{"a": 1}'
+    assert calls[0]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "extra_body" not in calls[1] and calls[1]["response_format"] == {"type": "json_object"}
+
+    calls.clear()
+
+    class Trunc:
+        def create(self, **kw):
+            return NS(choices=[NS(message=NS(content=""), finish_reason="length")], usage=None)
+
+    monkeypatch.setattr(llm, "_client", NS(chat=NS(completions=Trunc())))
+    import pytest
+
+    with pytest.raises(llm.LlmError, match="잘려"):
+        llm._openai_backend([{"role": "user", "content": "hi"}], 100, 0.1, True)

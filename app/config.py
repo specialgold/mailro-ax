@@ -114,6 +114,8 @@ class Settings:
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
     llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "ax-local"))
     llm_timeout_sec: float = field(default_factory=lambda: _float("LLM_TIMEOUT_SEC", 180))
+    # ax-local은 답 전에 긴 추론을 생성해 출력 한도를 소진하므로 기본으로 추론을 끈다
+    llm_disable_thinking: bool = field(default_factory=lambda: os.getenv("LLM_DISABLE_THINKING", "true").lower() != "false")
     llm_max_input_chars: int = field(default_factory=lambda: _int("LLM_MAX_INPUT_CHARS", 12000))
 
     # --- 영상: local(FFmpeg 편집, 기본) | openai(Sora, 별도 크레딧 필요) ---

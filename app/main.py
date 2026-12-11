@@ -65,7 +65,8 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "transport": settings.mail_transport, "llm": settings.llm_configured,
-            "video": settings.video_configured, "worker": worker.get_kv("worker").get("at")}
+            "video": settings.video_configured, "worker": worker.get_kv("worker").get("at"),
+            "llm_thinking": not settings.llm_disable_thinking}
 
 
 @app.get("/", response_class=HTMLResponse)
