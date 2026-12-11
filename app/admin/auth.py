@@ -71,10 +71,22 @@ def clear_fails(ip: str) -> None:
 
 
 def check_same_origin(request: Request) -> None:
-    """POST 요청의 CSRF 방지: Origin/Referer 호스트가 현재 호스트와 같아야 한다."""
+    """POST 요청의 CSRF 방지.
+
+    브라우저가 보내는 Sec-Fetch-Site를 우선 사용한다(프록시가 Host를 바꿔도 정확함).
+    없으면 Origin/Referer 호스트를 Host · X-Forwarded-Host · PUBLIC_BASE_URL 과 비교한다.
+    """
+    site = request.headers.get("sec-fetch-site", "").lower()
+    if site:
+        if site in ("same-origin", "none"):
+            return
+        raise HTTPException(403, "잘못된 요청 출처입니다.")
     origin = request.headers.get("origin") or request.headers.get("referer")
     if not origin:
         return
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-    if urlparse(origin).netloc != host:
+    allowed = {request.headers.get("host", "")}
+    allowed.update(h.strip() for h in request.headers.get("x-forwarded-host", "").split(","))
+    if settings.public_base_url:
+        allowed.add(urlparse(settings.public_base_url).netloc)
+    if urlparse(origin).netloc not in allowed - {""}:
         raise HTTPException(403, "잘못된 요청 출처입니다.")

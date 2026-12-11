@@ -320,3 +320,24 @@ def test_gmail_transport_with_fake_service(monkeypatch):
     sent = calls["send"][0]
     assert sent["body"] == {"threadId": "t1"}
     assert b"Reply-To:" in sent["raw"] and b"me+ax@gmail.com" in sent["raw"] and b"From:" in sent["raw"]
+
+
+def test_same_origin_behind_proxy():
+    """프록시가 Host를 내부 이름으로 바꿔도 브라우저의 같은 출처 요청은 통과, 외부 사이트는 차단."""
+    import pytest
+    from fastapi import HTTPException
+    from starlette.requests import Request as SReq
+
+    from app.admin.auth import check_same_origin
+
+    def req(headers):
+        return SReq({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers.items()]})
+
+    ext = "https://mailro-ax.ax.dongseo.ac.kr"
+    check_same_origin(req({"host": "mailro-ax-svc:8000", "origin": ext, "sec-fetch-site": "same-origin"}))
+    check_same_origin(req({"host": "svc:8000", "x-forwarded-host": "mailro-ax.ax.dongseo.ac.kr", "origin": ext}))
+    check_same_origin(req({"host": "mailro-ax.ax.dongseo.ac.kr", "origin": ext}))
+    for h in ({"host": "svc", "origin": "https://evil.example", "sec-fetch-site": "cross-site"},
+              {"host": "svc", "origin": "https://evil.example"}):
+        with pytest.raises(HTTPException):
+            check_same_origin(req(h))
