@@ -185,6 +185,12 @@ def probe(variant: str = "plain", max_tokens: int = 800) -> dict[str, Any]:
         _get_client()
         if variant == "models":
             return {"models": [m.id for m in _client.models.list().data]}
+        if variant.startswith("classify:"):  # 실제 분류 경로(양식 예시)로 호출
+            from . import classifier, manual
+
+            f = next(x for x in manual.FORMS if x["key"] == variant.split(":", 1)[1])
+            r = classifier.classify(f["ex_subject"], f["ex_body"], "", request_id=None)
+            return {"variant": variant, "ms": int((time.monotonic() - t0) * 1000), "result": r}
         messages = [{"role": "system", "content": PROBE_SYSTEM}, {"role": "user", "content": PROBE_USER}]
         kw: dict[str, Any] = dict(model=settings.llm_model, messages=messages, max_tokens=max_tokens, temperature=0.3)
         if variant != "text":
