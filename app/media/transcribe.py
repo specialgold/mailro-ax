@@ -50,9 +50,12 @@ def _get_model():
     if _model is None:
         from faster_whisper import WhisperModel
 
+        kw = dict(device="cpu", compute_type="int8", download_root=settings.whisper_model_dir or None)
         try:
-            _model = WhisperModel(settings.whisper_model, device="cpu", compute_type="int8",
-                                  download_root=settings.whisper_model_dir or None)
+            try:  # 이미지에 미리 받아 둔 모델을 외부 통신 없이 사용(교내망 외부 차단 시 지연 방지)
+                _model = WhisperModel(settings.whisper_model, local_files_only=True, **kw)
+            except Exception:  # noqa: BLE001 — 캐시에 없으면 내려받기 시도
+                _model = WhisperModel(settings.whisper_model, **kw)
             _load_error = None
         except Exception as e:  # noqa: BLE001
             _load_error = str(e)[:200]
